@@ -33,7 +33,7 @@ import org.apache.ignite.resources.IgniteInstanceResource;
  * this metadata. A second local row lookup avoids combining a scanned value with metadata from a later update.
  * Requires this extension on source servers or peer class loading.
  */
-public class CaccheMigrationEntryReader implements IgniteClosure<Cache.Entry<Object, Object>, CacheMigrationEntry> {
+public class CacheEntryMigrationReader implements IgniteClosure<Cache.Entry<Object, Object>, CacheMigrationEntry> {
     /** */
     private static final long serialVersionUID = 0L;
 
@@ -51,7 +51,7 @@ public class CaccheMigrationEntryReader implements IgniteClosure<Cache.Entry<Obj
      * @param cacheName Source cache name.
      * @param skipExpireTime Whether the source expiration timestamp is ignored.
      */
-    public CaccheMigrationEntryReader(String cacheName, boolean skipExpireTime) {
+    public CacheEntryMigrationReader(String cacheName, boolean skipExpireTime) {
         this.cacheName = cacheName;
         this.skipExpireTime = skipExpireTime;
     }
@@ -76,7 +76,7 @@ public class CaccheMigrationEntryReader implements IgniteClosure<Cache.Entry<Obj
             );
         }
         catch (IgniteCheckedException e) {
-            throw new IgniteException("Failed to read migration row [cache=" + cacheName + "].", e);
+            throw new IgniteException("Failed to read migration row [cache='" + cacheName + "'].", e);
         }
         finally {
             ctx.shared().database().checkpointReadUnlock();

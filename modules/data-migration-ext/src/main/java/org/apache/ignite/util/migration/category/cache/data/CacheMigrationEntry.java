@@ -21,17 +21,20 @@ import java.util.Objects;
 import org.apache.ignite.internal.processors.cache.version.GridCacheVersion;
 import org.jetbrains.annotations.Nullable;
 
-/** Value and metadata read from the same stored row. Keys and values remain binary. */
+/** Cache entry and its optional metadata. Keys and values remain binary; its destination cache name is assigned when batched. */
 public class CacheMigrationEntry {
+    /** Destination cache name, set when the entry is queued for writing. */
+    @Nullable
+    private String cacheName;
+
     /** */
     private final Object key;
 
     /** */
-    private final Object val;
+    private final @Nullable Object val;
 
     /** Absolute expiration timestamp, or {@code null} for an eternal entry. */
-    @Nullable
-    private final Long expireTime;
+    private final @Nullable Long expireTime;
 
     /** Original version, including the other-cluster version when present. */
     private final GridCacheVersion ver;
@@ -42,11 +45,39 @@ public class CacheMigrationEntry {
      * @param expireTime Expiration timestamp, or {@code null} for an eternal entry.
      * @param ver Source version.
      */
-    public CacheMigrationEntry(Object key, Object val, @Nullable Long expireTime, GridCacheVersion ver) {
+    public CacheMigrationEntry(Object key, @Nullable Object val, @Nullable Long expireTime, GridCacheVersion ver) {
+        this(null, key, val, expireTime, ver);
+    }
+
+    /**
+     * @param cacheName Destination cache name.
+     * @param key Key.
+     * @param val Value.
+     * @param expireTime Expiration timestamp, or {@code null} for an eternal entry.
+     * @param ver Source version.
+     */
+    public CacheMigrationEntry(
+        @Nullable String cacheName,
+        Object key,
+        @Nullable Object val,
+        @Nullable Long expireTime,
+        GridCacheVersion ver
+    ) {
+        this.cacheName = cacheName;
         this.key = Objects.requireNonNull(key, "key");
         this.val = Objects.requireNonNull(val, "value");
         this.expireTime = expireTime;
         this.ver = ver;
+    }
+
+    /** @return Destination cache name, or {@code null} before the entry is batched. */
+    @Nullable public String cacheName() {
+        return cacheName;
+    }
+
+    /** Assigns the batch's destination cache name. */
+    void cacheName(String cacheName) {
+        this.cacheName = Objects.requireNonNull(cacheName, "cacheName");
     }
 
     /** @return Key. */
@@ -55,13 +86,12 @@ public class CacheMigrationEntry {
     }
 
     /** @return Value. */
-    public Object value() {
+    public @Nullable Object value() {
         return val;
     }
 
     /** @return Absolute expiration timestamp. */
-    @Nullable
-    public Long expireTime() {
+    public @Nullable Long expireTime() {
         return expireTime;
     }
 

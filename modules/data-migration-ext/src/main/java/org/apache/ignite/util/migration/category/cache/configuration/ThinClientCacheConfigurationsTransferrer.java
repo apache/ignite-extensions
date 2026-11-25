@@ -19,8 +19,6 @@ package org.apache.ignite.util.migration.category.cache.configuration;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
-import java.util.Comparator;
 import java.util.List;
 import javax.cache.configuration.Factory;
 import javax.cache.expiry.ExpiryPolicy;
@@ -28,7 +26,6 @@ import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.cache.QueryEntity;
 import org.apache.ignite.cache.affinity.rendezvous.RendezvousAffinityFunction;
 import org.apache.ignite.client.ClientAffinityConfiguration;
-import org.apache.ignite.client.ClientCache;
 import org.apache.ignite.client.ClientCacheConfiguration;
 import org.apache.ignite.client.IgniteClient;
 import org.apache.ignite.configuration.CacheConfiguration;
@@ -42,27 +39,23 @@ public class ThinClientCacheConfigurationsTransferrer extends AbstractCacheConfi
      * @param log Logger.
      */
     public ThinClientCacheConfigurationsTransferrer(IgniteClient src, CacheMigrationConfiguration cfg, IgniteLogger log) {
-        super(src, cfg, log);
+        super(src, cfg, true, log);
     }
 
     /** {@inheritDoc} */
     @Override protected List<CacheConfigurationMigrationEntity> sourceCaches() {
         List<CacheConfigurationMigrationEntity> res = new ArrayList<>();
 
-        for (String name : src.cacheNames()) {
-            ClientCache<Object, Object> cache = src.cache(name);
-            ClientCacheConfiguration clientCfg = cache.getConfiguration();
-            CacheConfiguration<?, ?> cacheCfg = toCacheConfiguration(clientCfg);
+        for (String name : origin.cacheNames()) {
+            CacheConfiguration<?, ?> cacheCfg = toCacheConfiguration(origin.cache(name).getConfiguration());
 
             res.add(new CacheConfigurationMigrationEntity(name, cacheCfg, false, CacheType.USER, false));
         }
 
-        res.sort(Comparator.comparing(CacheConfigurationMigrationEntity::sourceName));
-
         return res;
     }
 
-    /** Converts a thin-client configuration to a detached full configuration. */
+    /** Converts exposed thin-client properties to a full configuration, reusing query entities. */
     private static CacheConfiguration<?, ?> toCacheConfiguration(ClientCacheConfiguration cfg) {
         CacheConfiguration<Object, Object> res = new CacheConfiguration<>();
 
@@ -81,7 +74,7 @@ public class ThinClientCacheConfigurationsTransferrer extends AbstractCacheConfi
         res.setSqlEscapeAll(cfg.isSqlEscapeAll());
         res.setSqlIndexMaxInlineSize(cfg.getSqlIndexMaxInlineSize());
         res.setSqlSchema(cfg.getSqlSchema());
-        QueryEntity[] entities = copyQueryEntities(cfg.getQueryEntities());
+        QueryEntity[] entities = cfg.getQueryEntities();
 
         res.setQueryEntities(entities == null ? null : Arrays.asList(entities));
 
@@ -124,7 +117,7 @@ public class ThinClientCacheConfigurationsTransferrer extends AbstractCacheConfi
             .setSqlEscapeAll(cfg.isSqlEscapeAll())
             .setSqlIndexMaxInlineSize(cfg.getSqlIndexMaxInlineSize())
             .setSqlSchema(cfg.getSqlSchema())
-            .setQueryEntities(copyQueryEntities(cfg.getQueryEntities()));
+            .setQueryEntities(cfg.getQueryEntities() == null ? null : cfg.getQueryEntities().toArray(new QueryEntity[0]));
 
         if (cfg.getDataRegionName() != null)
             res.setDataRegionName(cfg.getDataRegionName());
@@ -144,23 +137,5 @@ public class ThinClientCacheConfigurationsTransferrer extends AbstractCacheConfi
         }
 
         return res;
-    }
-
-    /** Makes detached copies of query entities. */
-    private static QueryEntity[] copyQueryEntities(QueryEntity[] entities) {
-        return entities == null ? null : copyQueryEntities(Arrays.asList(entities));
-    }
-
-    /** Makes detached copies of full cache configuration query entities. */
-    private static QueryEntity[] copyQueryEntities(Collection<QueryEntity> entities) {
-        if (entities == null)
-            return null;
-
-        List<QueryEntity> res = new ArrayList<>(entities.size());
-
-        for (QueryEntity entity : entities)
-            res.add(new QueryEntity(entity));
-
-        return res.toArray(new QueryEntity[0]);
     }
 }

@@ -27,16 +27,15 @@ public interface MigrationDestination<T> extends MigrationOrigin<T> {
      * @param category Data category.
      * @param entity Entity to accept.
      */
-    void accept(MigrationCategory category, Object entity);
+    <ENTITY> void accept(MigrationCategory category, ENTITY entity);
 
     /**
-     * Accepts a batch of transferred entities. The default implementation forwards each entity to
-     * {@link #accept(MigrationCategory, Object)}.
+     * Accepts a batch of transferred entities.
      *
      * @param category Data category.
      * @param entities Entities to accept.
      */
-    default void acceptAll(MigrationCategory category, List<Object> entities) {
+    default <ENTITY> void acceptAll(MigrationCategory category, List<ENTITY> entities) {
         for (Object entity : entities)
             accept(category, entity);
     }

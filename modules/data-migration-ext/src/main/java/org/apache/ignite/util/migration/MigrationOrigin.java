@@ -22,16 +22,12 @@ import org.apache.ignite.client.IgniteClient;
 
 /** A migration endpoint (source or destination). */
 public interface MigrationOrigin<T> extends AutoCloseable {
-    /** The origin like {@link Ignite} or {@link IgniteClient}. */
+    /** The origin like {@link Ignite}, {@link IgniteClient} or a custom implementation. */
     T origin();
 
-    /**
-     * Connects this endpoint and returns its source or destination connection.
-     *
-     * @return Connected source or destination connection.
-     */
-    Object connect();
+    /** Connects this endpoint. */
+    void connect();
 
-    /** */
+    /** {@inheritDoc} */
     @Override void close();
 }

@@ -19,18 +19,20 @@ package org.apache.ignite.util.migration;
 
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.Map;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import org.apache.ignite.Ignite;
 import org.apache.ignite.IgniteException;
 import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.client.IgniteClient;
 import org.apache.ignite.cluster.ClusterNode;
 import org.apache.ignite.internal.IgniteEx;
-import org.apache.ignite.util.migration.category.cache.configuration.CacheConfigurationMigrationEntity;
 import org.apache.ignite.util.migration.category.cache.configuration.CacheConfigurationsTransferrer;
+import org.apache.ignite.util.migration.category.cache.configuration.CacheConfigurationMigrationEntity;
 import org.apache.ignite.util.migration.category.cache.configuration.ThinClientCacheConfigurationsTransferrer;
 import org.apache.ignite.util.migration.category.cache.data.CacheDataTransferrer;
+import org.apache.ignite.util.migration.category.datastructures.DataStructuresTransferrer;
 import org.apache.ignite.util.migration.category.cache.data.ThinClientCacheDataTransferrer;
 import org.apache.ignite.util.migration.category.metastorage.MetastorageTransferrer;
 import org.apache.ignite.util.migration.category.type.BinaryMetadataTransferrer;
@@ -38,10 +40,10 @@ import org.apache.ignite.util.migration.category.type.ThinClientBinaryMetadataTr
 import org.apache.ignite.util.migration.category.type.ThinClientTypeMappingsTransferrer;
 import org.apache.ignite.util.migration.category.type.TypeMappingsTransferrer;
 
-/** Connects migration endpoints and runs their category transferrers in dependency order. */
+/** Connects migration endpoints and runs the category transferrers. */
 public class IgniteToIgniteMigration {
     /**
-     * Runs a migration, closing both endpoints on success or failure.
+     * Runs a Ignite-to-Ignite migration.
      *
      * @param from Source endpoint.
      * @param to Destination endpoint.
@@ -56,20 +58,24 @@ public class IgniteToIgniteMigration {
         mCfg.validate();
 
         try (from; to) {
-            Object src = from.connect();
-            Object dest = to.connect();
+            from.connect();
+            to.connect();
+
+            Object src = from.origin();
+            Object dest = to.origin();
 
             if (!(src instanceof IgniteEx || src instanceof IgniteClient))
-                throw new IgniteException("Migration source must expose an IgniteEx or IgniteClient connection.");
+                throw new IgniteException("Migration source has to be an Ignite thick or thin client.");
 
-            if (mCfg.cacheData().useDataStreamer() && !(dest instanceof IgniteEx))
-                throw new IgniteException("DataStreamer requires a thick destination connection.");
+            // The migration DataStreamer path also uses IgniteEx cache context for binary and data-structure values.
+            if (mCfg.getCacheData().useDataStreamer() && !(dest instanceof IgniteEx))
+                throw new IgniteException("DataStreamer is configured. It requires an Ignite thick client destination connection.");
 
             if (sameCluster(src, dest))
                 throw new IgniteException("Source and destination must be different clusters.");
 
             if (src instanceof IgniteEx src0)
-                runThickPipeline(to, src0, dest, mCfg);
+                runThickPipeline(to, src0, mCfg);
             else
                 runThinClientPipeline(to, (IgniteClient)src, mCfg);
 
@@ -78,49 +84,38 @@ public class IgniteToIgniteMigration {
         }
     }
 
-    /** Runs the categories that can operate with a thick source connection. */
-    private static void runThickPipeline(
-        MigrationDestination to,
-        IgniteEx src,
-        Object destOrigin,
-        IgniteToIgniteMigrationConfiguration mCfg
-    ) {
+    /** Runs the migration with a {@link Ignite} connection. */
+    private static void runThickPipeline(MigrationDestination<?> to, IgniteEx src, IgniteToIgniteMigrationConfiguration mCfg) {
         IgniteLogger log = mCfg.logger();
 
-        MigrationTransformer<CacheConfigurationMigrationEntity> cacheTransformer =
-            mCfg.transformer(CacheConfigurationsTransferrer.class);
-        CacheConfigurationsTransferrer cacheTransferrer = new CacheConfigurationsTransferrer(src, mCfg.cacheMigration(), log);
-        Map<String, String> cacheNameMap =
-            cacheTransferrer.cacheNameMap(destOrigin instanceof IgniteEx, cacheTransformer);
-
         if (!mCfg.noBinaryMetadataCreate())
-            new BinaryMetadataTransferrer(src, log).transfer(to, mCfg.transformer(BinaryMetadataTransferrer.class));
+            new BinaryMetadataTransferrer(src, log).transfer(to);
 
         if (!mCfg.noMappingsCreate())
-            new TypeMappingsTransferrer(src, log).transfer(to, mCfg.transformer(TypeMappingsTransferrer.class));
+            new TypeMappingsTransferrer(src, log).transfer(to);
 
-        cacheTransferrer.transfer(to, cacheTransformer);
+        CacheConfigurationsTransferrer cacheTransferrer = new CacheConfigurationsTransferrer(src, mCfg.getCacheMigration(), log);
+        cacheTransferrer.transfer(to);
 
-        if (destOrigin instanceof IgniteEx dest) {
+        List<CacheConfigurationMigrationEntity> preparedCaches = cacheTransferrer.cachesConfigurations();
+
+        if (to.origin() instanceof IgniteEx dest) {
             boolean hasSqlSchemas = dest.context().cache().cacheDescriptors().values().stream()
                 .anyMatch(org.apache.ignite.internal.processors.cache.DynamicCacheDescriptor::sql);
 
-            new MetastorageTransferrer(src, hasSqlSchemas, log, mCfg.metastorage())
-                .transfer(to, mCfg.transformer(MetastorageTransferrer.class));
+            new MetastorageTransferrer(src, hasSqlSchemas, log, mCfg.getMetastorage()).transfer(to);
         }
         else
-            log.warning("Distributed metastorage is not transferred [reason='destination is not a thick connection'].");
+            log.warning("Distributed metastorage is not transferred [reason='the destination doesn't support'].");
 
-        new CacheDataTransferrer(src, log, mCfg.cacheData(), cacheNameMap)
-            .transfer(to, mCfg.transformer(CacheDataTransferrer.class));
+        new CacheDataTransferrer(src, log, mCfg.getCacheData(), preparedCaches).transfer(to);
+
+        if (mCfg.getCacheMigration().moveDataStructures() && to.origin() instanceof Ignite)
+            new DataStructuresTransferrer(src, log, mCfg.getCacheData()).transfer(to);
     }
 
     /** Runs the categories that can operate with a thin source connection. */
-    private static void runThinClientPipeline(
-        MigrationDestination to,
-        IgniteClient src,
-        IgniteToIgniteMigrationConfiguration mCfg
-    ) {
+    private static void runThinClientPipeline(MigrationDestination<?> to, IgniteClient src, IgniteToIgniteMigrationConfiguration mCfg) {
         IgniteLogger log = mCfg.logger();
 
         log.warning("Thin-client mode transfers binary metadata known to the thin source and Java mappings whose " +
@@ -128,31 +123,28 @@ public class IgniteToIgniteMigration {
             "views, dynamic cluster settings, SQL-created flags and data-structure state are not transferred. " +
             "Thin cache configuration is limited to ClientCacheConfiguration properties.");
 
-        MigrationTransformer<CacheConfigurationMigrationEntity> cacheTransformer =
-            mCfg.transformer(CacheConfigurationsTransferrer.class);
         ThinClientCacheConfigurationsTransferrer cacheTransferrer =
-            new ThinClientCacheConfigurationsTransferrer(src, mCfg.cacheMigration(), log);
-        Map<String, String> cacheNameMap = cacheTransferrer.cacheNameMap(false, cacheTransformer);
+            new ThinClientCacheConfigurationsTransferrer(src, mCfg.getCacheMigration(), log);
 
         Set<Integer> transferredTypeIds = Collections.emptySet();
 
         if (!mCfg.noBinaryMetadataCreate()) {
             ThinClientBinaryMetadataTransferrer binaryTransferrer = new ThinClientBinaryMetadataTransferrer(src, log);
 
-            binaryTransferrer.transfer(to, mCfg.transformer(ThinClientBinaryMetadataTransferrer.class));
+            binaryTransferrer.transfer(to);
 
             transferredTypeIds = binaryTransferrer.transferredTypeIds();
         }
 
         if (!mCfg.noMappingsCreate())
-            new ThinClientTypeMappingsTransferrer(src, log).transfer(to,
-                mCfg.transformer(ThinClientTypeMappingsTransferrer.class));
+            new ThinClientTypeMappingsTransferrer(src, log).transfer(to);
 
-        cacheTransferrer.transfer(to, cacheTransformer);
+        cacheTransferrer.transfer(to);
 
-        new ThinClientCacheDataTransferrer(src, log, mCfg.cacheData(), cacheNameMap,
-            mCfg.noBinaryMetadataCreate(), mCfg.noMappingsCreate(), transferredTypeIds)
-            .transfer(to, mCfg.transformer(CacheDataTransferrer.class));
+        List<CacheConfigurationMigrationEntity> preparedCaches = cacheTransferrer.cachesConfigurations();
+
+        new ThinClientCacheDataTransferrer(src, log, mCfg.getCacheData(), preparedCaches,
+            mCfg.noBinaryMetadataCreate(), mCfg.noMappingsCreate(), transferredTypeIds).transfer(to);
     }
 
     /**
@@ -160,27 +152,22 @@ public class IgniteToIgniteMigration {
      * Returns {@code false} when either connection type is unknown, because the cluster cannot be verified.
      */
     private static boolean sameCluster(Object src, Object dest) {
-        if (src instanceof IgniteEx && dest instanceof IgniteEx)
-            return ((IgniteEx)src).cluster().id().equals(((IgniteEx)dest).cluster().id());
+        if (src instanceof Ignite srcIgnite && dest instanceof Ignite destIgnite)
+            return srcIgnite.cluster().id().equals(destIgnite.cluster().id());
 
-        if (!(src instanceof IgniteEx || src instanceof IgniteClient) ||
-            !(dest instanceof IgniteEx || dest instanceof IgniteClient))
+        if (!(src instanceof Ignite || src instanceof IgniteClient) ||
+            !(dest instanceof Ignite || dest instanceof IgniteClient))
             return false;
 
-        Set<java.util.UUID> srcNodes = serverNodeIds(src);
-        Set<java.util.UUID> destNodes = serverNodeIds(dest);
-
-        srcNodes.retainAll(destNodes);
-
-        return !srcNodes.isEmpty();
+        return !Collections.disjoint(serverNodeIds(src), serverNodeIds(dest));
     }
 
     /** Gets server node IDs exposed by either endpoint type. */
     private static Set<java.util.UUID> serverNodeIds(Object origin) {
         Set<java.util.UUID> res = new HashSet<>();
 
-        if (origin instanceof IgniteEx ig) {
-            for (ClusterNode node : ig.cluster().forServers().nodes())
+        if (origin instanceof Ignite ignite) {
+            for (ClusterNode node : ignite.cluster().forServers().nodes())
                 res.add(node.id());
         }
         else {

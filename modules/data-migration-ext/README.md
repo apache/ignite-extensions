@@ -22,12 +22,10 @@ Ignite clusters using thick or thin clients. Source and destination server count
 consistent IDs, persistence settings and affinity configurations may differ.
 Data is read directly from the source and written to the destination.
 
-Thin-client mode transfers cache configurations exposed through the thin API and
-cache records using `ScanQuery` and ordinary cache writes. It does not transfer
-explicit binary metadata/type mappings, distributed metastorage, SQL views, or
-data-structure caches. Entry versions and exact expiration timestamps are not
-available through thin-client scans. Thin-client cache configuration is a subset;
-custom affinity functions fall back to the default rendezvous affinity.
+Thin-client endpoints support a subset of cache configuration and metadata. A thin
+source cannot enumerate all binary metadata and mappings or expose entry versions and
+expiration timestamps through its scans. See [thin-client limitations](#thin-client-limitations)
+for details, including behavior with a thick source and a thin destination.
 
 ## Build and install
 
@@ -48,7 +46,7 @@ module options. Set JVM settings through `CONTROL_JVM_OPTS` and additional custo
 classes through `USER_LIBS`. Logging is initialized through Ignite's logger setup
 and the source configuration's `gridLogger`.
 
-On source servers, install this extension JAR or enable peer class loading on
+For a thick source, install this extension JAR on source servers or enable peer class loading on
 the servers and source client. The scan transformer accesses Ignite internals,
 so it must run with the corresponding permissions when security is enabled.
 The `peerClassLoadingEnabled` settings in each XML must match its cluster.
@@ -76,11 +74,11 @@ Thick-to-thick mode remains available:
 bin/ignite-to-ignite.sh \
   --src-client-node-config config/migration/source.xml \
   --dest-client-node-config config/migration/destination.xml \
-  --skip-conflict-version \
+  --skip-cdc-info \
   --batch-size 256 --read-threads 4 --write-threads 4
 ```
 
-`--skip-conflict-version` is appropriate for a destination without conflict resolution.
+`--skip-cdc-info` is appropriate for a destination without conflict resolution.
 Expiration timestamps are still copied exactly. To retain source versions,
 omit this flag and configure conflict resolution for the destination caches on
 both its servers and the migration client node. Ignite otherwise discards incoming
@@ -109,27 +107,27 @@ the cache's configured access-expiration behavior.
 | `--dest-thin host:port,...` | One destination option required | Destination thin-client addresses. |
 | `--dest-thin-config path` | One destination option required | Spring XML with `ClientConfiguration`. |
 | `--destination class` | None | Public no-argument `MigrationDestination`, instead of a built-in destination. |
+| `--config path` | None | Spring XML with `IgniteToIgniteMigrationConfiguration`, including optional metastorage filters. |
 | `--cache-group-names a,b` | All | Source groups; an ungrouped cache is selected by its cache name. |
+| `--no-cache-create` | false | Do not create destination caches; selected destination caches must already exist. |
 | `--create-cache-if-not-exists` | false | Accept existing destination caches and create missing ones. |
-| `--no-binary-metadata-create` | false | Skip explicit binary metadata registration. |
+| `--no-binary-metdata-create` | false | Skip explicit binary metadata registration. |
 | `--no-mappings-create` | false | Skip explicit type mapping registration. |
-| `--ignore-default-filter` | false | Also copy distributed metastorage entries that are not portable to the destination cluster (cluster identity, graceful-shutdown, and SQL views even when the destination has no SQL schema). |
-| `--batch-size N` | 256 | Maximum entries in a write batch. |
-| `--read-threads N` | 4 | Number of cache-data reader threads in its dedicated pool. |
-| `--write-threads N` | 4 | Number of cache-data writer threads in its dedicated pool. |
+| `--batch-size N` | 1 | Maximum entries in a write batch. |
+| `--read-threads N` | 1 | Number of cache-data reader threads in its dedicated pool. |
+| `--write-threads N` | 1 | Number of cache-data writer threads in its dedicated pool. |
 | `--queue-capacity N` | 64 | Maximum queued batches; a full queue blocks readers. |
 | `--read-limit-in-sec N` | 0 | Global read rate in entries/second; zero is unlimited. |
 | `--write-limit-in-sec N` | 0 | Global write submission rate; zero is unlimited. |
 | `--skip-expire-time` | false | Ignore source expiration timestamps. |
-| `--skip-conflict-version` | false | Ignore source conflict versions. |
+| `--skip-cdc-info` | false | Ignore source conflict versions. |
 | `--move-data-structures true\|false` | true | Include data structure backing caches. |
 | `--cache-config-transformer class` | Identity | Public no-argument `Function` or `BiFunction` (destination-aware). |
 | `--cache-config-transformer-parameters k=v,...` | None | Invoked reflectively via a public `configure(Map)` method on the transformer. |
 | `--help` | | Print usage and exit successfully. |
 
-`--no-binary-metdata-create` is accepted as an alias for the spelling in the ticket.
-`--skip-cdc-info` is accepted as an alias for `--skip-conflict-version`.
-Without `--create-cache-if-not-exists`, an existing selected destination cache is an error.
+Without `--no-cache-create` or `--create-cache-if-not-exists`, an existing selected destination cache is an error.
+If both options are specified, `--no-cache-create` takes precedence: missing caches are not created.
 The utility does not delete destination records absent from the source.
 
 ### Thin-client limitations
@@ -140,17 +138,20 @@ local binary context and Java mappings whose classes are loadable by the migrati
 process. Metadata and mappings unavailable to the thin client cannot be enumerated;
 non-Java mappings are not exposed. Distributed metastorage, SQL views, and data-structure
 state are skipped. Cache-data transfer also registers metadata and Java mappings found
-in transferred entries unless `--no-binary-metadata-create` or `--no-mappings-create`
+in transferred entries unless `--no-binary-metdata-create` or `--no-mappings-create`
 disables it.
 A thin source's ScanQuery does not return entry versions or expiry; those cannot be
-preserved in thin-source migrations. For a thick source and thin
+preserved in thin-source migrations. Entries without these metadata are written using
+ordinary cache operations and the destination cache's expiry policy; no conflict resolver
+is needed for them. For a thick source and thin
 destination, the cache-data transferrer reads row metadata on source primaries
 and uses Ignite's internal thin-client `TcpClientCache.putAllConflict` path to retain
 versions and absolute expiry. That path requires conflict resolution on the destination
 servers. If source conflict versions are skipped, remaining TTL is applied per entry
 through the thin client's expiry policy. `--use-data-streamer` is rejected for a thin
 destination. Thin-source scans use public ScanQuery and do not expose the
-primary-by-partition scheduling used by the thick-source path.
+primary-by-partition scheduling used by the thick-source path. Each selected cache is
+scanned by one reader; multiple readers distribute the caches among themselves.
 
 Only properties available in `ClientCacheConfiguration` can be copied to or from
 a thin endpoint. The SQL-created flag is not exposed and is not preserved. A custom
@@ -175,7 +176,7 @@ Unset values use Ignite defaults. Streamer settings require client-node destinat
 configuration and `--use-data-streamer`.
 
 DataStreamer cannot carry entry versions or absolute expiration timestamps. A batch
-with retained metadata fails before it is submitted. Use `--skip-conflict-version` and,
+with retained metadata fails before it is submitted. Use `--skip-cdc-info` and,
 for expiring source data, `--skip-expire-time` to select this mode deliberately.
 All streamer buffers are flushed and acknowledged before successful completion.
 
@@ -187,53 +188,50 @@ Metadata IDs, binary schemas, current QueryEntities, SQL-created flags and index
 are retained. Binary metadata and type mappings are cluster-wide and are copied even
 when only some caches are selected.
 
-Each endpoint implements `MigrationOrigin` and reports its category capabilities. Its
+Each endpoint implements `MigrationOrigin`. Its
 `connect()` method returns the raw client connection; orchestration passes that connection
 to transferrer constructors. Transferrers and their entity types are grouped by category
 under `org.apache.ignite.util.migration.category`:
 
 | Package | Transferrers | Entities |
 |---|---|---|
-| `category.type` | `BinaryMetadataTransferrer`, `TypeMappingsTransferrer`, `ThinClientBinaryMetadataTransferrer`, `ThinClientTypeMappingsTransferrer` | Binary metadata, platform type mappings (`MigrationTypeMapping`). |
+| `category.type` | `BinaryMetadataTransferrer`, `TypeMappingsTransferrer`, `ThinClientBinaryMetadataTransferrer`, `ThinClientTypeMappingsTransferrer` | Binary metadata, platform type mappings (`TypeMappingMigrationEntity`). |
 | `category.metastorage` | `MetastorageTransferrer` | Distributed settings and SQL view definitions. |
-| `category.cache` | `CacheConfigurationsTransferrer`, `CacheDataTransferrer` | Cache configurations (`CacheConfigurationMigration`), cache records (`CacheEntryMigration`). |
+| `category.cache.configuration` | `CacheConfigurationsTransferrer`, `ThinClientCacheConfigurationsTransferrer` | User-cache configurations (`CacheConfigurationMigrationEntity`). |
+| `category.cache.data` | `CacheDataTransferrer`, `ThinClientCacheDataTransferrer` | User-cache records (`CacheMigrationEntry`). |
+| `category.datastructures` | `DataStructuresTransferrer` | Values from existing data-structure backing caches. |
 
 `ThickClientMigrationEndpoint` and `ThinClientMigrationEndpoint` live in
 `org.apache.ignite.util.migration.endpoint` and implement `MigrationDestination`, which extends
-the common `MigrationOrigin` contract. Its `connect()` returns the raw connection. The destination
-also accepts individual category entities: a thick destination accepts metadata, mappings, cache
-configuration, metastorage entries, while a thin destination accepts metadata, mappings and cache
-configuration. Cache records are written through the connection APIs, not `accept`.
+the common `MigrationOrigin` contract. Its `connect()` returns the raw connection. Both destinations
+accept individual cache-entry entities, which carry the destination cache name along with the key,
+value and optional metadata. The thick destination also accepts distributed metastorage entries;
+the thin destination does not. The data pipeline uses optimized batch writes for built-in endpoints,
+while custom destinations can receive batches through `acceptAll`.
 Different clusters are checked by cluster UUID for thick clients and overlapping server node IDs
 when a thin client is involved.
 
-`CategoryTransferrer<T>` defines a category, payload type, and `transfer(destination, transformer)`
-operation. Every category uses this contract. Metadata and mapping transferrers read, transform,
-and send each item directly to `MigrationDestination.accept` on the transfer thread, without an
-intermediate collection; a `null` transformer result skips that item. No category provider is exposed as an `Iterable`. `IgniteToIgniteMigration`
-runs the transferrers in a fixed dependency order: binary metadata, type mappings, cache
-configuration, metastorage (thick source with a thick destination only), then cache data. Category
-IDs are stable; add new enum values only with IDs greater than all existing values, and never
-reuse an ID.
+`AbstractCategoryTransferrer<ORIGIN, T>` defines shared category metadata, transfer logging, and
+the `transfer(destination)` operation. Category transferrers send each item directly to
+`MigrationDestination.accept` on the transfer thread, without an intermediate collection or a
+generic entity transformation hook. No category provider is exposed as an `Iterable`.
+`IgniteToIgniteMigration` runs the transferrers in a fixed dependency order: binary metadata, type
+mappings, user-cache configurations, metastorage (thick source with a thick destination only),
+user-cache data, then data-structure values. The data-structure transferrer reuses
+the shared cache data pipeline, while ordinary cache transferrers exclude those caches. Data-
+structure backing caches must already exist on the destination; their configurations are not
+transferred. Category IDs are stable; add new enum values only with IDs greater than all existing
+values, and never reuse an ID.
 
 Cache data migration owns one shared worker pool sized to the reader and writer worker counts,
-each defaulting to four threads. It is closed by the transferrer after its work finishes; there is
+each defaulting to one thread. It is closed by the transferrer after its work finishes; there is
 no shared migration-wide executor.
 
-Each transferrer reads and writes its own entities through the origins. The metastorage
-transferrer scans source distributed metastorage through its callback API and writes keys to the destination.
-A default key filter skips entries that are not portable to the destination cluster:
-the cluster identity key, whose cluster ID destination nodes would adopt on startup,
-graceful-shutdown coordination, which holds source node ids, and SQL view definitions
-when the destination has no SQL schema. The filter can be disabled with
-`--ignore-default-filter`, which copies all of these entries unconditionally.
-
-Cache configuration and data transferrers share a prepared selection of cache
-definitions and name mappings. The selection is prepared once on first use and performs
-no destination writes. Transferrers consume the selection directly; they do not receive
-other transferrers or callbacks into them. Cache selection runs even when all destination
-caches already exist, because the data transferrer needs the name mapping.
-The cache-data transferrer owns the reader/writer queue, rate limits and worker cleanup.
+Cache configuration and data transferrers share prepared selections of cache definitions and name
+mappings. User caches and data-structure backing caches have separate selections; each is prepared
+without destination writes, and its data transferrer consumes the resulting mapping. Cache selection
+runs even when all destination caches already exist, because the data transferrer needs the name
+mapping. Both data transferrers reuse the shared reader/writer queue, rate limits and worker cleanup.
 
 Cache definitions are detached copies. A transformer can change backups, affinity,
 data region or cache name. Returning `null` excludes the cache and its records.
@@ -241,9 +239,9 @@ The cache configuration transferrer keeps source-to-destination names separately
 the destination recalculates key partitions. Group members must still have mutually
 compatible configurations.
 
-`Function<CacheConfiguration<?, ?>, CacheConfiguration<?, ?>>` is compatible with
-the dump-reader transformer model. A `BiFunction` also receives the destination
-`IgniteConfiguration` (null for thin/custom destinations). In thin-source mode,
+`Function<CacheConfiguration<?, ?>, CacheConfiguration<?, ?>>` transforms a cache
+configuration. A `BiFunction` also receives the destination `IgniteConfiguration`
+(null for thin/custom destinations). In thin-source mode,
 the source configuration contains only the properties exposed by the thin API. A public
 `configure(Map<String, String>)` method receives the
 `--cache-config-transformer-parameters` map. Put custom classes and their
@@ -254,9 +252,10 @@ Programmatic configuration uses `IgniteToIgniteMigrationConfiguration`:
 ```java
 IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
 
-cfg.cacheData().skipConflictVersion(true).batchSize(256);
-cfg.cacheSelection().cacheConfigurationTransformer(cache -> cache.setBackups(0));
-cfg.metastorage().filter(new MetastorageKeyFilterTransformer(
+cfg.cacheData().setSkipConflictVersion(true);
+cfg.cacheData().setBatchSize(256);
+cfg.cacheMigration().setCacheConfigurationTransformer(cache -> cache.setBackups(0));
+cfg.metastorage().filter(new MetastorageKeyFilter(
     Arrays.asList("secret.key"), Collections.singletonList("secret.")));
 
 IgniteToIgniteMigration.start(
@@ -266,48 +265,63 @@ IgniteToIgniteMigration.start(
 );
 ```
 
-The top-level configuration aggregates shared settings (`logger`, category transformers)
-and per-category sub-configurations reached through
-`cacheData()`, `cacheSelection()`, `cacheConfigurations()` and `metastorage()`. Each
+The top-level configuration aggregates shared settings (`logger`) and per-category sub-configurations reached through
+`cacheData()`, `cacheMigration()` and `metastorage()`. Each
 sub-config exposes only the settings its transferrer consumes.
 
-`transformer` configures a typed filter/transformer by transferrer class. Binary metadata,
-type mappings, cache configurations, metastorage entries, and cache entries all support
-transformers. The metastorage transformer sees keys after the default and configured key
-filters. Returning `null` skips an item.
+Cache selection and configuration changes use `cacheMigration().setCacheConfigurationTransformer(...)`.
+Returning `null` skips the cache and its data. Metastorage filtering uses
+`metastorage().filter(new MetastorageKeyFilter(keys, prefixes))`. Binary metadata, type mappings,
+metastorage values, and cache entries are transferred directly without generic entity transformers.
 
 ```java
-cfg.transformer(CacheConfigurationsTransferrer.class,
-    cache -> "excluded".equals(cache.sourceName()) ? null : cache);
+cfg.cacheMigration().setCacheConfigurationTransformer(cache -> {
+    if ("excluded".equals(cache.getName()))
+        return null;
+
+    return cache.setBackups(0);
+});
 ```
 
-Distributed metastorage is copied to the destination, since it holds portable
-cluster-wide dynamic configuration. The default key filter skips the cluster identity
-key, whose cluster ID destination nodes would adopt on startup, graceful-shutdown
-coordination, which holds source node ids, and SQL view definitions when the
-destination has no SQL schema; `--ignore-default-filter` copies them all. Additional
-`MetastorageKeyFilterTransformer`s can be added with `metastorage().filter(...)` to
-skip further entries by exact key or prefix, matched case-insensitively.
-Local metastorage, authentication users, encryption keys, baseline topology and
-deployment files are not copied.
+The cache filter runs before the cache-configuration transformer. A filtered-out cache is skipped
+along with its cache data.
+
+### Distributed metastorage
+
+Distributed metastorage is copied only in thick-to-thick mode. The utility always excludes
+the Ignite cluster identity and graceful-shutdown coordination, which belong to the source
+cluster. It also skips SQL view definitions when it detects no SQL schema on the destination.
+
+Stock Ignite authentication users, persisted encryption keys, and the actual baseline topology
+are stored in local metastorage, which this utility does not copy. Distributed keys have no
+plugin-specific exclusions. Other distributed records, including any application or plugin
+secrets stored there, are copied unless you exclude them. Also exclude any settings you want to
+keep specific to the destination, such as baseline auto-adjust or client connection policy.
+Review source key names with
+`SELECT NAME FROM SYS.DISTRIBUTED_METASTORAGE ORDER BY NAME` and add exclusions by exact key
+or prefix through `metastorage().filter(...)` or the `metastorage.filters` property in `--config` XML.
+See [`config/migration.xml`](config/migration.xml) for an example. Filters match source keys
+case-insensitively before any user transformer runs.
 
 Data structure cache/group names are preserved because collection metadata references
 them. Atomics, sequences, references, stamped values, sets, queues, countdown latches,
-idle semaphores and idle locks are supported. Volatile structures are rebased to the
-destination cluster's start time. Locks with owners/waiters/signals and semaphores
-with acquired permits are rejected: runtime node/thread ownership cannot be migrated.
+semaphores and locks are supported. Volatile structures are rebased to the destination
+cluster's start time. Semaphore permits acquired on source nodes are returned when the
+destination state is initialized; locks are recreated unlocked. Lock waiters, conditions,
+and pending signals are not transferred because their runtime threads and node IDs belong
+to the source cluster.
 Atomic sequences continue from their reserved high-water mark and can skip unused numbers.
 
 ## Completion and errors
 
-Partitions are interleaved by primary server and scanned explicitly on their current
+With a thick source, partitions are interleaved by primary server and scanned explicitly on their current
 primary. A topology/query failure terminates the migration rather than silently switching
 to a backup. Readers and writers use a bounded queue and separate global rate limiters.
 
 The first failure stops workers, closes active cursors and connections, and produces a
 nonzero process exit code. Writes already acknowledged are retained; there is no rollback
 or resume offset. Logs include stage/cache/partition information, partition durations
-and counts, and a record summary every minute. Buffered writer counts represent submissions;
+and counts, and a record summary every 20 seconds. Buffered writer counts represent submissions;
 the final successful completion is emitted only after the destination acknowledges its buffers.
 
 WAL control is external. For a clean persistent destination, disable WAL before the

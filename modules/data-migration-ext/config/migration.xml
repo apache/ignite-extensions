@@ -32,6 +32,7 @@
         <!-- <property name="cacheMigration.cacheConfigurationTransformer" ref="myTransformer"/> -->
 
         <!-- Cache creation policy -->
+        <property name="cacheMigration.noCacheCreate" value="false"/>
         <property name="cacheMigration.createCacheIfNotExists" value="true"/>
 
         <!-- Data transfer -->
@@ -45,11 +46,10 @@
         <property name="cacheData.skipConflictVersion" value="true"/>
         <property name="cacheData.useDataStreamer" value="false"/>
 
-        <!-- Metastorage -->
-        <property name="metastorage.ignoreDefaultFilter" value="false"/>
+        <!-- Additional distributed metastorage exclusions: exact keys, then key prefixes. -->
         <!-- <property name="metastorage.filters">
             <list>
-                <bean class="org.apache.ignite.util.migration.category.metastorage.MetastorageKeyFilterTransformer">
+                <bean class="org.apache.ignite.util.migration.category.metastorage.MetastorageKeyFilter">
                     <constructor-arg>
                         <list><value>secret.key</value></list>
                     </constructor-arg>

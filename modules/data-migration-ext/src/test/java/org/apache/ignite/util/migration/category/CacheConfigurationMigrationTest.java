@@ -1,0 +1,517 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.apache.ignite.util.migration.category;
+
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.cache.expiry.CreatedExpiryPolicy;
+import javax.cache.expiry.Duration;
+import javax.cache.expiry.ExpiryPolicy;
+import org.apache.ignite.IgniteCache;
+import org.apache.ignite.IgniteException;
+import org.apache.ignite.cache.CacheExistsException;
+import org.apache.ignite.cache.CacheAtomicityMode;
+import org.apache.ignite.cache.CacheMode;
+import org.apache.ignite.cache.CacheRebalanceMode;
+import org.apache.ignite.cache.CacheWriteSynchronizationMode;
+import org.apache.ignite.cache.PartitionLossPolicy;
+import org.apache.ignite.cache.QueryEntity;
+import org.apache.ignite.cache.affinity.rendezvous.RendezvousAffinityFunction;
+import org.apache.ignite.cache.query.SqlFieldsQuery;
+import org.apache.ignite.configuration.CacheConfiguration;
+import org.apache.ignite.internal.IgniteEx;
+import org.apache.ignite.internal.processors.cache.GridCacheContext;
+import org.apache.ignite.internal.processors.cache.DynamicCacheDescriptor;
+import org.apache.ignite.internal.processors.cache.persistence.CacheDataRow;
+import org.apache.ignite.internal.processors.query.QueryEntityEx;
+import org.apache.ignite.util.migration.AbstractMigrationTest;
+import org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration;
+import org.junit.Assume;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
+
+import static org.apache.ignite.testframework.GridTestUtils.assertThrows;
+
+/** Cluster-to-cluster cache configuration migration tests. */
+@RunWith(Parameterized.class)
+public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
+    /** Whether to use a thick source endpoint. */
+    @Parameterized.Parameter
+    public boolean srcThick;
+
+    /** Whether to use a thick destination endpoint. */
+    @Parameterized.Parameter(1)
+    public boolean destThick;
+
+    /** Endpoint pairs. */
+    @Parameterized.Parameters(name = "sourceThick={0}, destinationThick={1}")
+    public static Collection<Object[]> endpoints() {
+        return Arrays.asList(new Object[][] {
+            {false, false},
+            {false, true},
+            {true, false},
+            {true, true}
+        });
+    }
+
+    /** */
+    @Test
+    public void testExistingCacheFails() throws Exception {
+        startClusters();
+
+        src.createCache(new CacheConfiguration<Integer, String>("selected").setGroupName("included")).put(1, "source");
+        dest.createCache(new CacheConfiguration<Integer, String>("selected")).put(3, "retain");
+
+        IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
+        mCfg.getCacheMigration().setCacheGroupNames(List.of("included"));
+
+        assertThrows(
+            log,
+            () -> {
+                migrate(srcThick, destThick, mCfg);
+
+                return null;
+            },
+            CacheExistsException.class,
+            "Destination cache already exists"
+        );
+
+        src.createCache(new CacheConfiguration<Integer, String>("plain")).put(1, "source");
+        dest.createCache(new CacheConfiguration<Integer, String>("plain")).put(3, "retain");
+
+        assertThrows(
+            log,
+            () -> {
+                migrate(srcThick, destThick, new IgniteToIgniteMigrationConfiguration());
+
+                return null;
+            },
+            CacheExistsException.class,
+            "Destination cache already exists"
+        );
+    }
+
+    /** */
+    @Test
+    public void testCacheGroupFilter() throws Exception {
+        startClusters();
+
+        src.createCache(new CacheConfiguration<Integer, String>("selected").setGroupName("included")).put(1, "included");
+        src.createCache(new CacheConfiguration<Integer, String>("excluded").setGroupName("excluded")).put(2, "excluded");
+        src.createCache(new CacheConfiguration<Integer, String>("standalone")).put(3, "standalone");
+
+        IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
+
+        mCfg.getCacheMigration().setCacheGroupNames(List.of("included", "standalone"));
+
+        migrate(srcThick, destThick, mCfg);
+
+        assertEquals("included", dest.cache("selected").get(1));
+        assertEquals("standalone", dest.cache("standalone").get(3));
+        assertNull(dest.cache("excluded"));
+    }
+
+    /** Thick and thin migration preserve the supported cache settings, including affinity and query entities. */
+    @Test
+    public void testCacheConfigurationIsPreserved() throws Exception {
+        // Thin endpoints expose only ClientCacheConfiguration properties; assert additional settings for thick endpoints.
+        startClusters();
+
+        // Thin migration only supports the standard Rendezvous affinity function.
+        RendezvousAffinityFunction aff = srcThick && destThick
+            ? new CustomAffinityFunction()
+            : new RendezvousAffinityFunction(true, 37);
+
+        CacheConfiguration<Integer, Integer> srcCfg = new CacheConfiguration<Integer, Integer>("full-config")
+            .setAtomicityMode(CacheAtomicityMode.TRANSACTIONAL)
+            .setBackups(2)
+            .setCacheMode(CacheMode.PARTITIONED)
+            .setGroupName("full-config-group")
+            .setEagerTtl(false)
+            .setReadFromBackup(false)
+            .setWriteSynchronizationMode(CacheWriteSynchronizationMode.FULL_SYNC)
+            .setCopyOnRead(false)
+            .setStatisticsEnabled(true)
+            .setSqlEscapeAll(true)
+            .setSqlSchema("MIGRATION")
+            .setSqlIndexMaxInlineSize(73)
+            .setPartitionLossPolicy(PartitionLossPolicy.READ_ONLY_SAFE)
+            .setAffinity(aff)
+            .setRebalanceMode(CacheRebalanceMode.SYNC)
+            .setRebalanceOrder(5)
+            .setRebalanceBatchSize(1024 * 1024)
+            .setRebalanceThrottle(10)
+            .setRebalanceTimeout(5_000)
+            .setMaxConcurrentAsyncOperations(8)
+            .setMaxQueryIteratorsCount(7)
+            .setOnheapCacheEnabled(true)
+            .setQueryEntities(List.of(new QueryEntity()
+                .setKeyType(Integer.class.getName())
+                .setValueType(Integer.class.getName())));
+
+        src.createCache(srcCfg);
+
+        migrate(srcThick, destThick, new IgniteToIgniteMigrationConfiguration());
+
+        CacheConfiguration<?, ?> destCfg = dest.cache("full-config").getConfiguration(CacheConfiguration.class);
+
+        assertEquals(srcCfg.getAtomicityMode(), destCfg.getAtomicityMode());
+        assertEquals(srcCfg.getBackups(), destCfg.getBackups());
+        assertEquals(srcCfg.getCacheMode(), destCfg.getCacheMode());
+        assertEquals(srcCfg.getGroupName(), destCfg.getGroupName());
+        assertEquals(srcCfg.isEagerTtl(), destCfg.isEagerTtl());
+        assertEquals(srcCfg.isReadFromBackup(), destCfg.isReadFromBackup());
+        assertEquals(srcCfg.getWriteSynchronizationMode(), destCfg.getWriteSynchronizationMode());
+        assertEquals(srcCfg.isCopyOnRead(), destCfg.isCopyOnRead());
+        assertEquals(srcCfg.isStatisticsEnabled(), destCfg.isStatisticsEnabled());
+        assertEquals(srcCfg.isSqlEscapeAll(), destCfg.isSqlEscapeAll());
+        assertEquals(srcCfg.getSqlSchema(), destCfg.getSqlSchema());
+        assertEquals(srcCfg.getSqlIndexMaxInlineSize(), destCfg.getSqlIndexMaxInlineSize());
+        assertEquals(srcCfg.getPartitionLossPolicy(), destCfg.getPartitionLossPolicy());
+        QueryEntity srcEntity = srcCfg.getQueryEntities().iterator().next();
+        QueryEntity destEntity = destCfg.getQueryEntities().iterator().next();
+
+        assertEquals(srcEntity.getKeyType(), destEntity.getKeyType());
+        assertEquals(srcEntity.getValueType(), destEntity.getValueType());
+        assertEquals(srcEntity.getTableName(), destEntity.getTableName());
+        assertEquals(srcEntity.getFields(), destEntity.getFields());
+
+        RendezvousAffinityFunction srcAff = (RendezvousAffinityFunction)srcCfg.getAffinity();
+        RendezvousAffinityFunction destAff = (RendezvousAffinityFunction)destCfg.getAffinity();
+
+        assertEquals(srcAff.getClass(), destAff.getClass());
+        assertEquals(srcAff.getPartitions(), destAff.getPartitions());
+        assertEquals(srcAff.isExcludeNeighbors(), destAff.isExcludeNeighbors());
+
+        if (srcAff instanceof CustomAffinityFunction)
+            assertEquals(((CustomAffinityFunction)srcAff).marker(), ((CustomAffinityFunction)destAff).marker());
+
+        // Thin client cache configuration does not expose these cache settings.
+        if (srcThick && destThick) {
+            assertEquals(srcCfg.getRebalanceMode(), destCfg.getRebalanceMode());
+            assertEquals(srcCfg.getRebalanceOrder(), destCfg.getRebalanceOrder());
+            assertEquals(srcCfg.getRebalanceBatchSize(), destCfg.getRebalanceBatchSize());
+            assertEquals(srcCfg.getRebalanceThrottle(), destCfg.getRebalanceThrottle());
+            assertEquals(srcCfg.getRebalanceTimeout(), destCfg.getRebalanceTimeout());
+            assertEquals(srcCfg.getMaxConcurrentAsyncOperations(), destCfg.getMaxConcurrentAsyncOperations());
+            assertEquals(srcCfg.getMaxQueryIteratorsCount(), destCfg.getMaxQueryIteratorsCount());
+            assertEquals(srcCfg.isOnheapCacheEnabled(), destCfg.isOnheapCacheEnabled());
+        }
+    }
+
+    /** Cache configuration transformers can rename caches and change settings while entries are migrated. */
+    @Test
+    public void testCacheConfigurationTransformers() throws Exception {
+        startClusters();
+
+        src.createCache(new CacheConfiguration<Integer, String>("replicated")
+            .setCacheMode(CacheMode.REPLICATED)
+            .setBackups(0)).put(1, "value");
+
+        AtomicInteger cacheSelections = new AtomicInteger();
+        IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
+
+        mCfg.getCacheMigration().setCacheConfigurationTransformer(cfg -> {
+            cacheSelections.incrementAndGet();
+
+            return cfg.setName("partitioned")
+                .setCacheMode(CacheMode.PARTITIONED)
+                .setBackups(2)
+                .setAffinity(new RendezvousAffinityFunction(false, 32));
+        });
+
+        migrate(srcThick, destThick, mCfg);
+
+        IgniteCache<Object, Object> copy = dest.cache("partitioned");
+
+        assertEquals(1, cacheSelections.get());
+        assertEquals(1, copy.size());
+        assertEquals("value", copy.get(1));
+        assertNull(dest.cache("replicated"));
+
+        CacheConfiguration<?, ?> destCfg = dest.cache("partitioned").getConfiguration(CacheConfiguration.class);
+
+        RendezvousAffinityFunction destAff = (RendezvousAffinityFunction)destCfg.getAffinity();
+
+        assertEquals(CacheMode.PARTITIONED, destCfg.getCacheMode());
+        assertEquals(2, destCfg.getBackups());
+        assertEquals(32, destAff.getPartitions());
+        assertFalse(destAff.isExcludeNeighbors());
+    }
+
+    /** Java migration configuration can skip per-entry expiry and conflict-version metadata. */
+    @Test
+    public void testSkipExpireTimeAndCdcInfo() throws Exception {
+        startClusters();
+
+        String cacheName = "skip-entry-metadata";
+        IgniteCache<Integer, String> cache = src.createCache(new CacheConfiguration<>(cacheName));
+        cache.withExpiryPolicy(CreatedExpiryPolicy.factoryOf(new Duration(TimeUnit.MINUTES, 5)).create())
+            .put(1, "value");
+
+        CacheDataRow srcRow = row(grid(src.affinity(cacheName).mapKeyToNode(1)), cacheName, 1);
+
+        assertTrue(srcRow.expireTime() > System.currentTimeMillis());
+        CacheConfiguration<Integer, String> srcCfg = cache.getConfiguration(CacheConfiguration.class);
+        ExpiryPolicy srcExpiry = srcCfg.getExpiryPolicyFactory().create();
+
+        assertTrue(srcExpiry.getExpiryForCreation().isEternal());
+
+        IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
+
+        mCfg.getCacheData().setSkipExpireTime(true);
+        // Skip conflict-version metadata so writes generate destination-side versions instead of preserving source versions.
+        mCfg.getCacheData().setSkipConflictVersion(true);
+        migrate(srcThick, destThick, mCfg);
+
+        IgniteCache<Integer, String> migrated = dest.cache(cacheName);
+        CacheConfiguration<Integer, String> destCfg = migrated.getConfiguration(CacheConfiguration.class);
+        CacheDataRow destRow = row(grid(dest.affinity(cacheName).mapKeyToNode(1)), cacheName, 1);
+
+        assertEquals("value", migrated.get(1));
+        ExpiryPolicy destExpiry = destCfg.getExpiryPolicyFactory().create();
+
+        assertTrue(destExpiry.getExpiryForCreation().isEternal());
+        assertEquals(0, destRow.expireTime());
+
+        if (srcThick)
+            assertFalse(srcRow.version().conflictVersion().equals(destRow.version().conflictVersion()));
+    }
+
+    /** */
+    @Test
+    public void testNoCacheCreate() throws Exception {
+        startClusters();
+
+        src.createCache(new CacheConfiguration<Integer, String>("existing")).put(1, "source");
+        src.createCache(new CacheConfiguration<>("missing"));
+        dest.createCache(new CacheConfiguration<Integer, String>("existing")).put(2, "retained");
+
+        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+
+        cfg.getCacheMigration().setNoCacheCreate(true);
+
+        migrate(srcThick, destThick, cfg);
+
+        assertEquals("source", dest.cache("existing").get(1));
+        assertEquals("retained", dest.cache("existing").get(2));
+        assertNull(dest.cache("missing"));
+    }
+
+    /** Existing destination caches are accepted when configured. */
+    @Test
+    public void testCreateCacheIfNotExists() throws Exception {
+        startClusters();
+
+        src.createCache(new CacheConfiguration<Integer, String>("existing")).put(1, "source");
+        dest.createCache(new CacheConfiguration<Integer, String>("existing")).put(2, "retained");
+
+        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+
+        cfg.getCacheMigration().setCreateCacheIfNotExists(true);
+
+        migrate(srcThick, destThick, cfg);
+
+        assertEquals("source", dest.cache("existing").get(1));
+        assertEquals("retained", dest.cache("existing").get(2));
+    }
+
+    /** */
+    @Test
+    public void testDuplicateTransformedCacheNames() throws Exception {
+        startClusters();
+
+        src.createCache(new CacheConfiguration<Integer, String>("first")).put(1, "first");
+        src.createCache(new CacheConfiguration<Integer, String>("second")).put(2, "second");
+
+        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+
+        cfg.getCacheMigration().setCacheConfigurationTransformer(cache -> cache.setName("duplicate"));
+
+        Throwable err = assertThrows(log, () -> {
+            migrate(srcThick, destThick, cfg);
+
+            return null;
+        }, IgniteException.class, "Invalid or duplicate transformed cache name");
+
+        assertTrue(err.getMessage().contains("Invalid or duplicate transformed cache name"));
+        assertNull(dest.cache("duplicate"));
+    }
+
+    /** */
+    @Test
+    public void testSqlSchema() throws Exception {
+        // Thin migration does not transfer SQL views or distributed metastorage records.
+        Assume.assumeTrue(srcThick && destThick);
+
+        startClusters();
+
+        sql(src, "CREATE TABLE MIGRATION_TEST (ID INT PRIMARY KEY, NAME VARCHAR) WITH \"BACKUPS=0\"");
+        sql(src, "ALTER TABLE MIGRATION_TEST ADD COLUMN AGE INT");
+        sql(src, "CREATE INDEX MIGRATION_TEST_AGE ON MIGRATION_TEST (AGE)");
+        sql(src, "INSERT INTO MIGRATION_TEST VALUES (1, 'Alice', 30)");
+        sql(src, "CREATE VIEW MIGRATION_VIEW AS SELECT ID, AGE FROM MIGRATION_TEST");
+
+        IgniteToIgniteMigrationConfiguration sqlCfg = new IgniteToIgniteMigrationConfiguration();
+
+        migrate(true, true, sqlCfg);
+
+        assertEquals(sql(src, "SELECT ID, NAME, AGE FROM MIGRATION_TEST"), sql(dest, "SELECT ID, NAME, AGE FROM MIGRATION_TEST"));
+        assertEquals(sql(src, "SELECT * FROM MIGRATION_VIEW"), sql(dest, "SELECT * FROM MIGRATION_VIEW"));
+        assertFalse(sql(dest, "SELECT INDEX_NAME FROM SYS.INDEXES WHERE INDEX_NAME = 'MIGRATION_TEST_AGE'").isEmpty());
+    }
+
+    /** Cache API query entities and SQL-created table configurations retain their SQL-created flags. */
+    @Test
+    public void testCacheApiAndSqlCacheConfigurations() throws Exception {
+        // Thin source configurations do not expose the cache descriptor's SQL-created flag.
+        Assume.assumeTrue(srcThick && destThick);
+
+        startClusters();
+
+        QueryEntity entity = new QueryEntity()
+            .setKeyType(Integer.class.getName())
+            .setValueType(Integer.class.getName());
+        QueryEntityEx entityEx = new QueryEntityEx(entity).sql(false);
+
+        src.createCache(new CacheConfiguration<>("query-entity-cache").setQueryEntities(List.of(entity)));
+        src.createCache(new CacheConfiguration<>("query-entity-ex-cache").setQueryEntities(List.of(entityEx)));
+
+        sql(src, "CREATE TABLE SQL_CREATED (ID INT PRIMARY KEY, VAL INT)");
+
+        migrate(true, true, new IgniteToIgniteMigrationConfiguration());
+
+        assertFalse(sqlCreated(src, "query-entity-cache"));
+        assertFalse(sqlCreated(dest, "query-entity-cache"));
+        assertFalse(sqlCreated(src, "query-entity-ex-cache"));
+        assertFalse(sqlCreated(dest, "query-entity-ex-cache"));
+        assertTrue(sqlCreated(src, "SQL_PUBLIC_SQL_CREATED"));
+        assertTrue(sqlCreated(dest, "SQL_PUBLIC_SQL_CREATED"));
+
+        QueryEntity migratedEntity = (QueryEntity)dest.cache("query-entity-ex-cache")
+            .getConfiguration(CacheConfiguration.class).getQueryEntities().iterator().next();
+
+        assertTrue(migratedEntity instanceof QueryEntityEx);
+        assertFalse(((QueryEntityEx)migratedEntity).sql());
+    }
+
+    /** */
+    @Test
+    public void testPartialSqlMigration() throws Exception {
+        // Thin migration does not transfer SQL views or distributed metastorage records.
+        Assume.assumeTrue(srcThick && destThick);
+
+        startClusters();
+
+        sql(src, "CREATE TABLE INCLUDED (ID INT PRIMARY KEY, VAL VARCHAR) WITH \"CACHE_GROUP=selected\"");
+        sql(src, "CREATE TABLE EXCLUDED (ID INT PRIMARY KEY, VAL VARCHAR) WITH \"CACHE_GROUP=excluded\"");
+        sql(src, "CREATE VIEW EXCLUDED_VIEW AS SELECT ID FROM EXCLUDED");
+        sql(src, "INSERT INTO INCLUDED VALUES (1, 'value')");
+
+        IgniteToIgniteMigrationConfiguration ps = new IgniteToIgniteMigrationConfiguration();
+
+        ps.getCacheMigration().setCacheGroupNames(List.of("selected"));
+        migrate(true, true, ps);
+
+        assertEquals(sql(src, "SELECT ID FROM INCLUDED"), sql(dest, "SELECT ID FROM INCLUDED"));
+
+        AtomicInteger views = new AtomicInteger();
+        dest.context().distributedMetastorage().iterate("ignite.internal.sql.view.", (key, val) -> views.incrementAndGet());
+
+        assertEquals(1, views.get());
+    }
+
+    /** */
+    @Test
+    public void testViewWithoutSchemaDoesNotFail() throws Exception {
+        // Thin migration does not transfer SQL views or distributed metastorage records.
+        Assume.assumeTrue(srcThick && destThick);
+
+        startClusters();
+
+        sql(src, "CREATE TABLE ORPHANED (ID INT PRIMARY KEY, VAL VARCHAR) WITH \"CACHE_GROUP=selected\"");
+        sql(src, "CREATE VIEW ORPHANED_VIEW AS SELECT ID FROM ORPHANED");
+
+        IgniteToIgniteMigrationConfiguration os = new IgniteToIgniteMigrationConfiguration();
+
+        os.getCacheMigration().setCacheGroupNames(List.of("empty-group"));
+        migrate(true, true, os);
+
+        assertNull(dest.cache("ORPHANED"));
+
+        AtomicInteger views = new AtomicInteger();
+        dest.context().distributedMetastorage().iterate("ignite.internal.sql.view.", (key, val) -> views.incrementAndGet());
+
+        assertEquals(0, views.get());
+    }
+
+    /** Reads a cache row while holding the checkpoint lock. */
+    private static CacheDataRow row(IgniteEx node, String cacheName, Object key) throws Exception {
+        GridCacheContext<Object, Object> ctx = node.cachex(cacheName).context();
+        ctx.shared().database().checkpointReadLock();
+
+        try {
+            return ctx.offheap().read(ctx, ctx.toCacheKeyObject(key));
+        }
+        finally {
+            ctx.shared().database().checkpointReadUnlock();
+        }
+    }
+
+    /** Executes SQL against the PUBLIC schema. */
+    private static List<List<?>> sql(IgniteEx node, String sql) {
+        return node.context().query().querySqlFields(new SqlFieldsQuery(sql).setSchema("PUBLIC"), false).getAll();
+    }
+
+    /** Whether the cache descriptor was created from SQL DDL. */
+    private static boolean sqlCreated(IgniteEx node, String cacheName) {
+        var descriptors = node.context().cache().cacheDescriptors().values();
+
+        return descriptors.stream()
+            .filter(desc -> cacheName.equalsIgnoreCase(desc.cacheConfiguration().getName()))
+            .map(DynamicCacheDescriptor::sql)
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("Cache descriptor not found [cache='" + cacheName +
+                "', descriptors=" + descriptors.stream().map(desc -> desc.cacheConfiguration().getName()).toList() + ']'));
+    }
+
+    /** Custom Rendezvous affinity implementation used to verify thick-client configuration preservation. */
+    private static class CustomAffinityFunction extends RendezvousAffinityFunction {
+        /** */
+        private static final long serialVersionUID = 0L;
+
+        /** Custom property preserved when the affinity function is migrated. */
+        private final String marker;
+
+        /** */
+        private CustomAffinityFunction() {
+            super(true, 37);
+
+            marker = "custom-affinity";
+        }
+
+        /** Returns a custom affinity property. */
+        public String marker() {
+            return marker;
+        }
+    }
+}

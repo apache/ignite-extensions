@@ -25,49 +25,30 @@ import java.util.Objects;
 /** Metastorage migration settings. */
 public class MetastorageMigrationConfiguration {
     /** */
-    private boolean ignoreDfltFilter;
-
-    /** */
-    private final List<MetastorageKeyFilterTransformer> filters = new ArrayList<>();
-
-    /** @return Whether the built-in default key filter is disabled. */
-    public boolean ignoreDefaultFilter() {
-        return ignoreDfltFilter;
-    }
+    private final List<MetastorageKeyFilter> filters = new ArrayList<>();
 
     /**
-     * Adds a key filter that skips entries by key name or prefix, applied after the default filter
-     * and before a transferrer transformer.
+     * Adds a key filter that skips entries by key name or prefix, applied after the default filter.
      *
      * @param filter Key filter to apply.
      * @return {@code this} for chaining.
      */
-    public MetastorageMigrationConfiguration filter(MetastorageKeyFilterTransformer filter) {
+    public MetastorageMigrationConfiguration filter(MetastorageKeyFilter filter) {
         filters.add(Objects.requireNonNull(filter));
 
         return this;
     }
 
     /** @return Configured key filters, in the order they were added. */
-    public List<MetastorageKeyFilterTransformer> filters() {
+    public List<MetastorageKeyFilter> filters() {
         return Collections.unmodifiableList(filters);
     }
 
-    /** @return Whether the built-in default key filter is disabled. */
-    public boolean isIgnoreDefaultFilter() {
-        return ignoreDfltFilter;
-    }
-
-    /** @param val Whether to skip the built-in default key filter. */
-    public void setIgnoreDefaultFilter(boolean val) {
-        ignoreDfltFilter = val;
-    }
-
     /** @param filters Configured key filters, replacing any previously set filters. */
-    public void setFilters(List<MetastorageKeyFilterTransformer> filters) {
+    public void setFilters(List<MetastorageKeyFilter> filters) {
         this.filters.clear();
 
-        for (MetastorageKeyFilterTransformer f : filters)
+        for (MetastorageKeyFilter f : filters)
             this.filters.add(Objects.requireNonNull(f));
     }
 }

@@ -17,6 +17,10 @@
 
 package org.apache.ignite.util.migration.endpoint;
 
+import java.util.Collections;
+import java.util.concurrent.TimeUnit;
+import javax.cache.expiry.Duration;
+import javax.cache.expiry.ModifiedExpiryPolicy;
 import org.apache.ignite.IgniteException;
 import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.Ignition;
@@ -27,10 +31,14 @@ import org.apache.ignite.client.IgniteClient;
 import org.apache.ignite.configuration.ClientConfiguration;
 import org.apache.ignite.internal.binary.BinaryMetadata;
 import org.apache.ignite.internal.client.thin.ClientBinary;
+import org.apache.ignite.internal.client.thin.TcpClientCache;
+import org.apache.ignite.internal.processors.cache.version.GridCacheVersion;
+import org.apache.ignite.internal.util.typedef.T3;
 import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.MigrationDestination;
 import org.apache.ignite.util.migration.category.cache.configuration.CacheConfigurationMigrationEntity;
 import org.apache.ignite.util.migration.category.cache.configuration.ThinClientCacheConfigurationsTransferrer;
+import org.apache.ignite.util.migration.category.cache.data.CacheMigrationEntry;
 import org.apache.ignite.util.migration.category.type.TypeMappingMigrationEntity;
 
 import static org.apache.ignite.internal.MarshallerPlatformIds.JAVA_ID;
@@ -74,49 +82,92 @@ public class ThinClientMigrationEndpoint implements MigrationDestination {
         if (!(binary instanceof ClientBinary))
             throw new IgniteException("Thin client does not expose its binary metadata handler.");
 
-        if (category == MigrationCategory.BINARY_METADATA) {
-            if (!(entity instanceof BinaryMetadata))
-                throw new IgniteException("Expected BinaryMetadata for migration category: " + category);
+        switch (category) {
+            case BINARY_METADATA:
+                if (!(entity instanceof BinaryMetadata))
+                    throw new IgniteException("Expected BinaryMetadata for migration category: " + category);
 
-            BinaryMetadata metadata = (BinaryMetadata)entity;
+                BinaryMetadata metadata = (BinaryMetadata)entity;
 
-            ((ClientBinary)binary).binaryContext().updateMetadata(metadata.typeId(), metadata, false);
-
-            return;
-        }
-
-        if (category == MigrationCategory.TYPE_MAPPING) {
-            if (!(entity instanceof TypeMappingMigrationEntity))
-                throw new IgniteException("Expected MigrationTypeMapping for migration category: " + category);
-
-            TypeMappingMigrationEntity mapping = (TypeMappingMigrationEntity)entity;
-
-            if (mapping.platformId() != JAVA_ID) {
-                IgniteLogger log = cfg.getLogger();
-
-                if (log != null)
-                    log.warning("Thin client cannot register a non-Java platform mapping; leaving it unmapped " +
-                        "[platformId=" + mapping.platformId() + ", typeName=" + mapping.typeName() + "].");
+                ((ClientBinary)binary).binaryContext().updateMetadata(metadata.typeId(), metadata, false);
 
                 return;
-            }
 
-            ((ClientBinary)binary).binaryContext().registerUserClassName(
-                mapping.typeId(), mapping.typeName(), false, false, mapping.platformId());
+            case TYPE_MAPPING:
+                if (!(entity instanceof TypeMappingMigrationEntity))
+                    throw new IgniteException("Expected MigrationTypeMapping for migration category: " + category);
 
-            return;
+                TypeMappingMigrationEntity mapping = (TypeMappingMigrationEntity)entity;
+
+                if (mapping.platformId() != JAVA_ID) {
+                    cfg.getLogger().warning("Thin client cannot register a non-Java platform mapping, leaving it unmapped " +
+                        "[platformId=" + mapping.platformId() + ", typeName='" + mapping.typeName() + "'].");
+
+                    return;
+                }
+
+                ((ClientBinary)binary).binaryContext().registerUserClassName(
+                    mapping.typeId(),
+                    mapping.typeName(),
+                    false,
+                    false,
+                    mapping.platformId()
+                );
+
+                return;
+
+            case CACHE_CONFIGURATION:
+                if (!(entity instanceof CacheConfigurationMigrationEntity))
+                    throw new IgniteException("Expected CacheConfigurationMigration for migration category: " + category);
+
+                acceptCacheConfiguration((CacheConfigurationMigrationEntity)entity);
+
+                return;
+
+            case CACHE_ENTRY:
+                if (!(entity instanceof CacheMigrationEntry))
+                    throw new IgniteException("Expected CacheMigrationEntry for migration category: " + category);
+
+                acceptCacheEntry((CacheMigrationEntry)entity);
+
+                return;
+
+            default:
+                throw new IgniteException("Destination does not accept migration category: " + category);
         }
+    }
 
-        if (category == MigrationCategory.CACHE_CONFIGURATION) {
-            if (!(entity instanceof CacheConfigurationMigrationEntity))
-                throw new IgniteException("Expected CacheConfigurationMigration for migration category: " + category);
+    /** Writes one cache entry through the thin-client cache API. */
+    @SuppressWarnings("unchecked")
+    private void acceptCacheEntry(CacheMigrationEntry entry) {
+        String name = entry.cacheName();
 
-            acceptCacheConfiguration((CacheConfigurationMigrationEntity)entity);
+        if (name == null)
+            throw new IgniteException("Cache migration entry is missing its destination cache name.");
 
+        org.apache.ignite.client.ClientCache<Object, Object> cache = client.<Object, Object>cache(name).withKeepBinary();
+        Long expireTime = entry.expireTime();
+        long now = System.currentTimeMillis();
+
+        if (expireTime != null && expireTime > 0 && expireTime <= now)
             return;
-        }
 
-        throw new IgniteException("Destination does not accept migration category: " + category);
+        GridCacheVersion version = entry.version();
+
+        if (version != null) {
+            long expire = expireTime == null ? 0 : expireTime;
+            T3<Object, GridCacheVersion, Long> value = new T3<>(entry.value(), version.conflictVersion(), expire);
+
+            ((TcpClientCache<Object, Object>)cache).putAllConflict(Collections.singletonMap(entry.key(), value));
+        }
+        else if (expireTime == null)
+            cache.put(entry.key(), entry.value());
+        else {
+            Duration ttl = expireTime == 0 ? Duration.ETERNAL :
+                new Duration(TimeUnit.MILLISECONDS, expireTime - now);
+
+            cache.withExpirePolicy(new ModifiedExpiryPolicy(ttl)).put(entry.key(), entry.value());
+        }
     }
 
     /** Creates a cache on the destination through the thin-client API. */
@@ -128,22 +179,17 @@ public class ThinClientMigrationEndpoint implements MigrationDestination {
         boolean exists = client.cacheNames().contains(name);
 
         if (exists && !cache.createCacheIfNotExists())
-            throw new CacheExistsException("Destination cache already exists [cache=" + name + "].");
+            throw new CacheExistsException("Destination cache already exists [cache='" + name + "'].");
 
         if (exists)
             return;
 
-        if (cache.configuration().getAffinity() != null &&
-            !(cache.configuration().getAffinity() instanceof RendezvousAffinityFunction)) {
-            IgniteLogger log = cfg.getLogger();
-
-            if (log != null)
-                log.warning("Thin destination cannot represent the cache's custom affinity; using default rendezvous " +
-                    "affinity [cache=" + name + "].");
+        if (cache.configuration().getAffinity() != null && !(cache.configuration().getAffinity() instanceof RendezvousAffinityFunction)) {
+            cfg.getLogger().warning("Thin destination cannot represent the cache's custom affinity, " +
+                "using default rendezvous affinity [cache='" + name + "'].");
         }
 
-        ClientCacheConfiguration clientCfg = ThinClientCacheConfigurationsTransferrer
-            .toClientCacheConfiguration(cache.configuration());
+        ClientCacheConfiguration clientCfg = ThinClientCacheConfigurationsTransferrer.toClientCacheConfiguration(cache.configuration());
 
         try {
             if (cache.createCacheIfNotExists())
@@ -152,8 +198,7 @@ public class ThinClientMigrationEndpoint implements MigrationDestination {
                 client.createCache(clientCfg);
         }
         catch (RuntimeException e) {
-            throw new IgniteException("Failed to create destination cache through the thin client [cache=" + name +
-                "].", e);
+            throw new IgniteException("Failed to create destination cache through the thin client [cache='" + name + "'].", e);
         }
     }
 
@@ -163,7 +208,7 @@ public class ThinClientMigrationEndpoint implements MigrationDestination {
     }
 
     /** {@inheritDoc} */
-    @Override public synchronized IgniteClient connect() {
+    @Override public synchronized void connect() {
         if (closed)
             throw new IgniteException("Migration thin client is already closed.");
 
@@ -173,8 +218,6 @@ public class ThinClientMigrationEndpoint implements MigrationDestination {
             if (!client.cluster().state().active())
                 throw new IgniteException("Migration requires an active cluster.");
         }
-
-        return client;
     }
 
     /** {@inheritDoc} */

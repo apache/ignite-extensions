@@ -17,6 +17,7 @@
 
 package org.apache.ignite.util.migration.category.type;
 
+import org.apache.ignite.Ignite;
 import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.binary.BinaryType;
 import org.apache.ignite.internal.IgniteEx;
@@ -24,11 +25,9 @@ import org.apache.ignite.internal.binary.BinaryContext;
 import org.apache.ignite.internal.binary.BinaryMetadata;
 import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.MigrationDestination;
-import org.apache.ignite.util.migration.MigrationTransformer;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
-import org.jetbrains.annotations.Nullable;
 
-/** Provides binary metadata migration by an Ignite node (might be a client node). */
+/** Provides binary metadata migration by an {@link Ignite} client node. */
 public class BinaryMetadataTransferrer extends AbstractCategoryTransferrer<IgniteEx, BinaryMetadata> {
     /**
      * @param from Migration source.
@@ -39,14 +38,14 @@ public class BinaryMetadataTransferrer extends AbstractCategoryTransferrer<Ignit
     }
 
     /** {@inheritDoc} */
-    @Override protected void doTransfer(MigrationDestination<?> dest, @Nullable MigrationTransformer<BinaryMetadata> transformer) {
-        BinaryContext bCtxFrom = src.context().cacheObjects().binaryContext();
+    @Override protected void doTransfer(MigrationDestination<?> dest) {
+        BinaryContext bCtxFrom = origin.context().cacheObjects().binaryContext();
 
         for (BinaryType type : bCtxFrom.metadata()) {
             BinaryMetadata metadata = bCtxFrom.metadata0(type.typeId());
 
             if (metadata != null)
-                transferEntity(dest, transformer, metadata);
+                transferEntity(dest, metadata);
         }
     }
 

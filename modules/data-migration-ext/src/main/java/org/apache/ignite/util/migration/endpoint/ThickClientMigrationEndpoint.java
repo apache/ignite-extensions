@@ -18,7 +18,9 @@
 package org.apache.ignite.util.migration.endpoint;
 
 import java.io.Serializable;
+import java.util.Collections;
 import java.util.Map;
+import org.apache.ignite.Ignite;
 import org.apache.ignite.IgniteCheckedException;
 import org.apache.ignite.IgniteException;
 import org.apache.ignite.Ignition;
@@ -26,13 +28,20 @@ import org.apache.ignite.cache.CacheExistsException;
 import org.apache.ignite.configuration.IgniteConfiguration;
 import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.binary.BinaryMetadata;
+import org.apache.ignite.internal.processors.cache.GridCacheContext;
+import org.apache.ignite.internal.processors.cache.IgniteInternalCache;
+import org.apache.ignite.internal.processors.cache.KeyCacheObject;
+import org.apache.ignite.internal.processors.cache.dr.GridCacheDrExpirationInfo;
+import org.apache.ignite.internal.processors.cache.dr.GridCacheDrInfo;
+import org.apache.ignite.internal.processors.cache.version.GridCacheVersion;
 import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.MigrationDestination;
 import org.apache.ignite.util.migration.category.cache.configuration.CacheConfigurationMigrationEntity;
+import org.apache.ignite.util.migration.category.cache.data.CacheMigrationEntry;
 import org.apache.ignite.util.migration.category.type.TypeMappingMigrationEntity;
 
 /** Thick client (in-JVM) migration endpoint. */
-public class ThickClientMigrationEndpoint implements MigrationDestination<IgniteEx> {
+public class ThickClientMigrationEndpoint implements MigrationDestination<Ignite> {
     /** */
     private final IgniteConfiguration cfg;
 
@@ -65,23 +74,24 @@ public class ThickClientMigrationEndpoint implements MigrationDestination<Ignite
 
         switch (category) {
             case BINARY_METADATA:
-                if (!(entity instanceof BinaryMetadata))
+                if (!(entity instanceof BinaryMetadata metadata))
                     throw new IgniteException("Expected BinaryMetadata for migration category: " + category);
-
-                BinaryMetadata metadata = (BinaryMetadata)entity;
 
                 ig.context().cacheObjects().binaryContext().updateMetadata(metadata.typeId(), metadata, false);
 
                 return;
 
             case TYPE_MAPPING:
-                if (!(entity instanceof TypeMappingMigrationEntity))
+                if (!(entity instanceof TypeMappingMigrationEntity mapping))
                     throw new IgniteException("Expected MigrationTypeMapping for migration category: " + category);
 
-                TypeMappingMigrationEntity mapping = (TypeMappingMigrationEntity)entity;
-
                 ig.context().cacheObjects().binaryContext().registerUserClassName(
-                    mapping.typeId(), mapping.typeName(), false, false, mapping.platformId());
+                    mapping.typeId(),
+                    mapping.typeName(),
+                    false,
+                    false,
+                    mapping.platformId()
+                );
 
                 return;
 
@@ -94,10 +104,8 @@ public class ThickClientMigrationEndpoint implements MigrationDestination<Ignite
                 return;
 
             case METASTORAGE_ENTRY:
-                if (!(entity instanceof Map.Entry))
+                if (!(entity instanceof Map.Entry<?, ?> entry))
                     throw new IgniteException("Expected Map.Entry for migration category: " + category);
-
-                Map.Entry<?, ?> entry = (Map.Entry<?, ?>)entity;
 
                 if (!(entry.getKey() instanceof String) || !(entry.getValue() instanceof Serializable))
                     throw new IgniteException("Expected a string key and serializable value for migration category: " + category);
@@ -111,8 +119,80 @@ public class ThickClientMigrationEndpoint implements MigrationDestination<Ignite
 
                 return;
 
+            case CACHE_ENTRY:
+                if (!(entity instanceof CacheMigrationEntry))
+                    throw new IgniteException("Expected CacheMigrationEntry for migration category: " + category);
+
+                acceptCacheEntry((CacheMigrationEntry)entity);
+
+                return;
+
             default:
                 throw new IgniteException("Destination does not accept migration category: " + category);
+        }
+    }
+
+    /** Writes one cache entry through the thick-client cache API. */
+    private void acceptCacheEntry(CacheMigrationEntry entry) {
+        String name = entry.cacheName();
+
+        if (name == null)
+            throw new IgniteException("Cache migration entry is missing its destination cache name.");
+
+        try {
+            ig.context().cache().getOrStartCache(name);
+        }
+        catch (IgniteCheckedException e) {
+            throw new IgniteException("Failed to start destination cache [cache='" + name + "'].", e);
+        }
+
+        IgniteInternalCache<Object, Object> cache = ig.cachex(name);
+
+        if (cache == null)
+            throw new IgniteException("Destination cache does not exist [cache='" + name + "'].");
+
+        cache = cache.keepBinary().withSkipStore();
+
+        GridCacheContext<Object, Object> ctx = cache.context();
+        Long expireTime = entry.expireTime();
+
+        if (expireTime != null && expireTime > 0 && expireTime <= System.currentTimeMillis())
+            return;
+
+        GridCacheVersion ver = entry.version();
+
+        if (ver == null && expireTime == null) {
+            try {
+                cache.put(entry.key(), entry.value());
+            }
+            catch (IgniteCheckedException e) {
+                throw new IgniteException("Failed to write migrated cache entry [cache='" + name + "'].", e);
+            }
+
+            return;
+        }
+
+        if (ver != null && !ctx.conflictNeedResolve()) {
+            throw new IgniteException("Conflict resolution must be configured on the destination servers and client " +
+                "node to preserve conflict versions [cache='" + name + "'].");
+        }
+
+        if (ver == null)
+            ver = ctx.versions().next(ctx.affinity().affinityTopologyVersion().topologyVersion());
+
+        ver = ver.conflictVersion();
+
+        KeyCacheObject key = ctx.toCacheKeyObject(entry.key());
+
+        GridCacheDrInfo val = expireTime == null || expireTime == 0
+            ? new GridCacheDrInfo(ctx.toCacheObject(entry.value()), ver)
+            : new GridCacheDrExpirationInfo(ctx.toCacheObject(entry.value()), ver, 0, expireTime);
+
+        try {
+            cache.putAllConflict(Collections.singletonMap(key, val));
+        }
+        catch (IgniteCheckedException e) {
+            throw new IgniteException("Failed to write migrated cache entry [cache='" + name + "'].", e);
         }
     }
 
@@ -124,11 +204,19 @@ public class ThickClientMigrationEndpoint implements MigrationDestination<Ignite
         String name = cache.configuration().getName();
 
         try {
-            boolean created = ig.context().cache().dynamicStartCache(cache.configuration(), name, null,
-                cache.type(), cache.sql(), false, true, true).get();
+            boolean created = ig.context().cache().dynamicStartCache(
+                cache.configuration(),
+                name,
+                null,
+                cache.type(),
+                cache.sql(),
+                false,
+                true,
+                true
+            ).get();
 
             if (!created && !cache.createCacheIfNotExists())
-                throw new CacheExistsException("Destination cache already exists [cache=" + name + "].");
+                throw new CacheExistsException("Destination cache already exists [cache='" + name + "'].");
 
             // dynamicStartCache only registers a client reference for an existing cache and does not
             // start it; the data transfer phase requires a running cache.
@@ -136,17 +224,17 @@ public class ThickClientMigrationEndpoint implements MigrationDestination<Ignite
                 ig.context().cache().getOrStartCache(name);
         }
         catch (IgniteCheckedException e) {
-            throw new IgniteException("Failed to prepare destination cache [cache=" + name + "].", e);
+            throw new IgniteException("Failed to prepare destination cache [cache='" + name + "'].", e);
         }
     }
 
     /** {@inheritDoc} */
-    @Override public IgniteEx origin() {
+    @Override public Ignite origin() {
         return ig;
     }
 
     /** {@inheritDoc} */
-    @Override public synchronized IgniteEx connect() {
+    @Override public synchronized void connect() {
         if (closed)
             throw new IgniteException("Migration client node is already closed.");
 
@@ -157,7 +245,6 @@ public class ThickClientMigrationEndpoint implements MigrationDestination<Ignite
                 throw new IgniteException("Migration requires an active cluster.");
         }
 
-        return ig;
     }
 
     /** {@inheritDoc} */

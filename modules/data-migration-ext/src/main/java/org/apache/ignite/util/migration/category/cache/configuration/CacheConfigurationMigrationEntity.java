@@ -44,8 +44,13 @@ public class CacheConfigurationMigrationEntity {
      * @param type Cache type.
      * @param createCacheIfNotExists Whether an existing destination cache is accepted.
      */
-    public CacheConfigurationMigrationEntity(String srcName, CacheConfiguration<?, ?> cfg, boolean sql, CacheType type,
-        boolean createCacheIfNotExists) {
+    public CacheConfigurationMigrationEntity(
+        String srcName,
+        CacheConfiguration<?, ?> cfg,
+        boolean sql,
+        CacheType type,
+        boolean createCacheIfNotExists
+    ) {
         this.srcName = srcName;
         this.cfg = cfg;
         this.sql = sql;

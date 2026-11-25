@@ -17,40 +17,30 @@
 
 package org.apache.ignite.util.migration;
 
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Objects;
-import java.util.stream.Collectors;
 import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.logger.java.JavaLogger;
 import org.apache.ignite.util.migration.category.cache.configuration.CacheMigrationConfiguration;
 import org.apache.ignite.util.migration.category.cache.data.CacheDataMigrationConfiguration;
 import org.apache.ignite.util.migration.category.metastorage.MetastorageMigrationConfiguration;
 
-/**
- * Migration settings. Aggregates shared settings and per-category sub-configurations; do not mutate while a
- * migration is running.
- */
+/** The migration settings. Aggregates shared settings and per-category sub-configurations. */
 public class IgniteToIgniteMigrationConfiguration {
-    /** Shared cache selection and name mapping. */
+    /** Cache configurations migration settings. */
     private final CacheMigrationConfiguration cacheMigration = new CacheMigrationConfiguration();
 
-    /** */
+    /** Cache data migration settings. */
     private final CacheDataMigrationConfiguration cacheData = new CacheDataMigrationConfiguration();
 
-    /** */
+    /** Metastorage migration settings. */
     private final MetastorageMigrationConfiguration metastorage = new MetastorageMigrationConfiguration();
 
-    /** */
+    /** Flag to skip binary types migration. */
     private boolean noBinaryMetadataCreate;
 
-    /** */
+    /** Flag to skip types mapping migration. */
     private boolean noMappingsCreate;
 
-    /** */
-    private final Map<Class<? extends CategoryTransferrer<?>>, MigrationTransformer<?>> transformers = new HashMap<>();
-
-    /** */
+    /** Logger. */
     private IgniteLogger log = new JavaLogger();
 
     /**
@@ -61,21 +51,6 @@ public class IgniteToIgniteMigrationConfiguration {
         cacheData.validate();
     }
 
-    /** @return Shared cache selection and name mapping. */
-    public CacheMigrationConfiguration cacheMigration() {
-        return cacheMigration;
-    }
-
-    /** @return Data transfer knobs. */
-    public CacheDataMigrationConfiguration cacheData() {
-        return cacheData;
-    }
-
-    /** @return Metastorage transfer settings. */
-    public MetastorageMigrationConfiguration metastorage() {
-        return metastorage;
-    }
-
     /** @return Whether explicit binary schema registration is disabled. */
     public boolean noBinaryMetadataCreate() {
         return noBinaryMetadataCreate;
@@ -83,59 +58,14 @@ public class IgniteToIgniteMigrationConfiguration {
 
     /**
      * @param val Whether to skip explicit binary metadata registration.
-     * @return {@code this} for chaining.
      */
-    public IgniteToIgniteMigrationConfiguration noBinaryMetadataCreate(boolean val) {
+    public void setNoBinaryMetadataCreate(boolean val) {
         noBinaryMetadataCreate = val;
-
-        return this;
     }
 
     /** @return Whether explicit mapping registration is disabled. */
     public boolean noMappingsCreate() {
         return noMappingsCreate;
-    }
-
-    /**
-     * @param val Whether to skip explicit type mapping registration.
-     * @return {@code this} for chaining.
-     */
-    public IgniteToIgniteMigrationConfiguration noMappingsCreate(boolean val) {
-        noMappingsCreate = val;
-
-        return this;
-    }
-
-    /**
-     * @param <T> Transferred item type.
-     * @param transferrer Transferrer class.
-     * @param transformer Item transformer. Returning {@code null} skips an item.
-     * @return {@code this} for chaining.
-     */
-    public <T> IgniteToIgniteMigrationConfiguration transformer(
-        Class<? extends CategoryTransferrer<T>> transferrer,
-        MigrationTransformer<T> transformer
-    ) {
-        transformers.put(transferrer, Objects.requireNonNull(transformer));
-
-        return this;
-    }
-
-    /**
-     * @param <T> Transferred item type.
-     * @param transferrer Transferrer class.
-     * @return Configured transformer, or an identity transformer if none is configured.
-     */
-    @SuppressWarnings("unchecked")
-    public <T> MigrationTransformer<T> transformer(Class<? extends CategoryTransferrer<T>> transferrer) {
-        MigrationTransformer<T> transformer = (MigrationTransformer<T>)transformers.get(transferrer);
-
-        return transformer == null ? item -> item : transformer;
-    }
-
-    /** @return Sorted names of transferrers with configured transformers. */
-    String transformerProviders() {
-        return transformers.keySet().stream().map(Class::getName).sorted().collect(Collectors.joining(",", "[", "]"));
     }
 
     /** @return Logger. */
@@ -145,10 +75,9 @@ public class IgniteToIgniteMigrationConfiguration {
 
     /**
      * @param log Logger.
-     * @return {@code this} for chaining.
      */
     public IgniteToIgniteMigrationConfiguration logger(IgniteLogger log) {
-        this.log = Objects.requireNonNull(log);
+        this.log = log;
 
         return this;
     }
@@ -166,21 +95,6 @@ public class IgniteToIgniteMigrationConfiguration {
     /** @return Metastorage transfer settings. */
     public MetastorageMigrationConfiguration getMetastorage() {
         return metastorage;
-    }
-
-    /** @return Whether binary metadata registration is disabled. */
-    public boolean isNoBinaryMetadataCreate() {
-        return noBinaryMetadataCreate;
-    }
-
-    /** @param val Whether to skip explicit binary metadata registration. */
-    public void setNoBinaryMetadataCreate(boolean val) {
-        noBinaryMetadataCreate = val;
-    }
-
-    /** @return Whether type mapping registration is disabled. */
-    public boolean isNoMappingsCreate() {
-        return noMappingsCreate;
     }
 
     /** @param val Whether to skip explicit type mapping registration. */

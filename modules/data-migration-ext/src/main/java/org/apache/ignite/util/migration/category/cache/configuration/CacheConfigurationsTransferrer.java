@@ -18,15 +18,15 @@
 package org.apache.ignite.util.migration.category.cache.configuration;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
+import org.apache.ignite.Ignite;
 import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.processors.cache.CacheType;
 import org.apache.ignite.internal.processors.cache.DynamicCacheDescriptor;
 
-/** Transfers cache configurations to a thick-client destination. */
+/** Transfers user-cache configurations to a thick-client destination. */
 public class CacheConfigurationsTransferrer extends AbstractCacheConfigurationsTransferrer<IgniteEx> {
     /**
      * @param src Connected source node.
@@ -34,26 +34,32 @@ public class CacheConfigurationsTransferrer extends AbstractCacheConfigurationsT
      * @param log Logger.
      */
     public CacheConfigurationsTransferrer(IgniteEx src, CacheMigrationConfiguration cfg, IgniteLogger log) {
-        super(src, cfg, log);
+        super(src, cfg, true, log);
     }
 
     /** {@inheritDoc} */
     @Override protected List<CacheConfigurationMigrationEntity> sourceCaches() {
+        return sourceCaches(origin, CacheType.USER);
+    }
+
+    /** Collects source cache configurations of the requested type. */
+    public static List<CacheConfigurationMigrationEntity> sourceCaches(IgniteEx origin, CacheType cacheType) {
         List<CacheConfigurationMigrationEntity> res = new ArrayList<>();
 
-        for (DynamicCacheDescriptor desc : src.context().cache().cacheDescriptors().values()) {
-            if (desc.cacheType() != CacheType.USER && desc.cacheType() != CacheType.DATA_STRUCTURES)
+        for (DynamicCacheDescriptor desc : origin.context().cache().cacheDescriptors().values()) {
+            if (desc.cacheType() != cacheType)
                 continue;
 
             CacheConfiguration<?, ?> cacheCfg = new CacheConfiguration<>(desc.cacheConfiguration());
 
+            // Use the live SQL schema: the original query entities may not reflect later column or index changes.
             cacheCfg.clearQueryEntities();
+
             cacheCfg.setQueryEntities(desc.schema().entities());
 
-            res.add(new CacheConfigurationMigrationEntity(cacheCfg.getName(), cacheCfg, desc.sql(), desc.cacheType(), false));
+            res.add(new CacheConfigurationMigrationEntity(
+                cacheCfg.getName(), cacheCfg, desc.sql(), cacheType, false));
         }
-
-        res.sort(Comparator.comparing(CacheConfigurationMigrationEntity::sourceName));
 
         return res;
     }

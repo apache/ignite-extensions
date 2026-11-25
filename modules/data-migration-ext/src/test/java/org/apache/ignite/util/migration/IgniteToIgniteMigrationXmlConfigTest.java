@@ -75,7 +75,7 @@ public class IgniteToIgniteMigrationXmlConfigTest {
     @Test
     public void testThinClientXml() throws Exception {
         try (GenericApplicationContext ctx = context("migration/source-thin.xml")) {
-            ClientConfiguration cfg = thinConfiguration(java.util.Collections.emptyMap(), "src", ctx);
+            ClientConfiguration cfg = thinConfiguration(java.util.Collections.emptyMap(), AbstractMigrationTest.SRC, ctx);
 
             assertEquals("127.0.0.1:10800", cfg.getAddresses()[0]);
         }
@@ -85,13 +85,13 @@ public class IgniteToIgniteMigrationXmlConfigTest {
     @Test
     public void testInvalidThinClientXml() throws Exception {
         try (GenericApplicationContext ctx = context("migration/no-ignite.xml")) {
-            assertThrows(null, () -> thinConfiguration(java.util.Collections.emptyMap(), "src", ctx),
+            assertThrows(null, () -> thinConfiguration(java.util.Collections.emptyMap(), AbstractMigrationTest.SRC, ctx),
                 IllegalArgumentException.class,
                 "Expected exactly one ClientConfiguration bean for src thin-client configuration");
         }
 
         try (GenericApplicationContext ctx = context("migration/two-thin.xml")) {
-            assertThrows(null, () -> thinConfiguration(java.util.Collections.emptyMap(), "dest", ctx),
+            assertThrows(null, () -> thinConfiguration(java.util.Collections.emptyMap(), AbstractMigrationTest.DEST, ctx),
                 IllegalArgumentException.class,
                 "Expected exactly one ClientConfiguration bean for dest thin-client configuration");
         }

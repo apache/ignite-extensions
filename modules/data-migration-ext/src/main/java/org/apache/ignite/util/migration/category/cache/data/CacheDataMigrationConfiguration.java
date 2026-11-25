@@ -24,16 +24,16 @@ import org.apache.ignite.IgniteDataStreamer;
 /** Data transfer knobs for the cache-data transferrer. */
 public class CacheDataMigrationConfiguration {
     /** Default maximum number of entries per batch. */
-    public static final int DFLT_BATCH_SIZE = 256;
+    public static final int DFLT_BATCH_SIZE = 1;
 
     /** Default number of queued batches. */
     public static final int DFLT_QUEUE_CAPACITY = 64;
 
     /** Default cache-data reader worker count. */
-    public static final int DFLT_READ_THREADS = 4;
+    public static final int DFLT_READ_THREADS = 1;
 
     /** Default cache-data writer worker count. */
-    public static final int DFLT_WRITE_THREADS = 4;
+    public static final int DFLT_WRITE_THREADS = 1;
 
     /** */
     private int batchSize = DFLT_BATCH_SIZE;

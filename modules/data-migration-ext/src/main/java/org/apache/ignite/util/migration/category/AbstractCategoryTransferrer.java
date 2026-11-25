@@ -19,21 +19,19 @@ package org.apache.ignite.util.migration.category;
 
 import java.util.concurrent.TimeUnit;
 import org.apache.ignite.IgniteLogger;
-import org.apache.ignite.util.migration.CategoryTransferrer;
 import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.MigrationDestination;
-import org.apache.ignite.util.migration.MigrationTransformer;
 import org.jetbrains.annotations.Nullable;
 
 /**
  * Common source, category metadata, and transfer logging for category transferrers.
  *
- * @param <SRC> Type of the connection used to read from the source cluster.
+ * @param <ORIGIN> Type of the connection used to read from the source cluster.
  * @param <ENTITY> Type of a single item transferred in this migration category.
  */
-public abstract class AbstractCategoryTransferrer<SRC, ENTITY> implements CategoryTransferrer<ENTITY> {
+public abstract class AbstractCategoryTransferrer<ORIGIN, ENTITY> {
     /** Connected source. */
-    protected final SRC src;
+    protected final ORIGIN origin;
 
     /** Category transferred by this implementation. */
     private final MigrationCategory category;
@@ -45,70 +43,53 @@ public abstract class AbstractCategoryTransferrer<SRC, ENTITY> implements Catego
     protected final IgniteLogger log;
 
     /**
-     * @param src Connected source.
+     * @param origin Connected source.
      * @param category Category transferred by this implementation.
      * @param dataCls Runtime class of the transferred entities.
      * @param log Logger.
      */
     protected AbstractCategoryTransferrer(
-        SRC src,
+        ORIGIN origin,
         MigrationCategory category,
         Class<? super ENTITY> dataCls,
         IgniteLogger log
     ) {
-        this.src = src;
+        this.origin = origin;
         this.category = category;
         this.dataCls = dataCls;
         this.log = log;
     }
 
-    /** {@inheritDoc} */
-    @Override public final MigrationCategory category() {
+    /** @return Category transferred by this implementation. */
+    public final MigrationCategory category() {
         return category;
     }
 
-    /** {@inheritDoc} */
-    @Override public final Class<? super ENTITY> dataClass() {
-        return dataCls;
-    }
-
-    /** {@inheritDoc} */
-    @Override public final void transfer(MigrationDestination<?> dest, @Nullable MigrationTransformer<ENTITY> transformer) {
+    /** Transfers category data to the destination. */
+    public final void transfer(MigrationDestination<?> dest) {
         long start = System.nanoTime();
 
-        info("Starting category transfer [category=" + category() + ", transferrer=" +
-            getClass().getSimpleName() + "].");
+        info("Starting category transfer [category=" + category() + "].");
 
-        doTransfer(dest, transformer);
+        doTransfer(dest);
 
-        info("Finished category transfer [category=" + category() + ", transferrer=" + getClass().getSimpleName() +
-            ", elapsedMs=" + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) + "].");
+        info("Finished category transfer [category=" + category() + ", elapsedMs="
+            + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) + "].");
     }
 
     /** Performs the transfer implementation for this category. */
-    protected abstract void doTransfer(MigrationDestination<?> dest, @Nullable MigrationTransformer<ENTITY> transformer);
+    protected abstract void doTransfer(MigrationDestination<?> dest);
 
-    /** Applies the transformer and writes one entity directly to the destination. */
-    protected final void transferEntity(
-        MigrationDestination<?> dest,
-        @Nullable MigrationTransformer<ENTITY> transformer, ENTITY entity
-    ) {
+    /** Writes one entity directly to the destination. */
+    protected final void transferEntity(MigrationDestination<?> dest, ENTITY entity) {
         if (entity == null)
             return;
 
-        ENTITY transformed = transformer == null ? entity : transformer.transform(entity);
+        dest.accept(category(), entity);
 
-        if (transformed == null) {
-            info("Skipped " + entityDescription(entity) + " [reason='filtered out'].");
+        onEntityAccepted(dest, entity);
 
-            return;
-        }
-
-        dest.accept(category(), transformed);
-
-        onEntityAccepted(dest, transformed);
-
-        info("Transferred " + entityDescription(transformed) + '.');
+        info("Transferred " + entityDescription(entity) + '.');
     }
 
     /**
@@ -135,5 +116,10 @@ public abstract class AbstractCategoryTransferrer<SRC, ENTITY> implements Catego
     /** Logs a warning. */
     protected void warn(String msg) {
         log.warning(msg);
+    }
+
+    /** Logs a warning with the given exception. */
+    protected void warn(String msg, Throwable e) {
+        log.warning(msg, e);
     }
 }

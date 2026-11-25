@@ -33,6 +33,7 @@
         </property>
 
         <property name="cacheMigration.createCacheIfNotExists" value="true"/>
+        <property name="cacheMigration.noCacheCreate" value="true"/>
 
         <property name="cacheData.batchSize" value="256"/>
         <property name="cacheData.readThreads" value="4"/>
@@ -44,10 +45,9 @@
         <property name="cacheData.skipConflictVersion" value="true"/>
         <property name="cacheData.useDataStreamer" value="false"/>
 
-        <property name="metastorage.ignoreDefaultFilter" value="true"/>
         <property name="metastorage.filters">
             <list>
-                <bean class="org.apache.ignite.util.migration.category.metastorage.MetastorageKeyFilterTransformer">
+                <bean class="org.apache.ignite.util.migration.category.metastorage.MetastorageKeyFilter">
                     <constructor-arg>
                         <list>
                             <value>secret.key</value>

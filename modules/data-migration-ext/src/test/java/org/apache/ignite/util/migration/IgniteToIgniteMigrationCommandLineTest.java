@@ -32,6 +32,7 @@ import static org.apache.ignite.util.migration.IgniteToIgniteMigrationCommandLin
 import static org.apache.ignite.util.migration.IgniteToIgniteMigrationCommandLine.parse;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -55,13 +56,14 @@ public class IgniteToIgniteMigrationCommandLineTest {
         invalid("Duplicate option", "--batch-size", "1", "--batch-size", "2");
         invalid("Missing value", "--batch-size");
         invalid("Cache group names must not be empty", "--cache-group-names", "accounts,,reference");
-        assertThrows(IllegalArgumentException.class, () -> parse(
-            "--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml",
-            "--skip-conflict-version", "--skip-cdc-info"));
+        invalid("Unknown or unsupported option", "--skip-conflict-version");
         invalid("Expected true or false", "--move-data-structures", "yes");
         invalid("Transformer parameters require", "--cache-config-transformer-parameters", "backups=0");
         invalid("Unknown or unsupported option", "--unknown");
-        invalid("require --use-data-streamer", "--allow-overwrite");
+        invalid("Unknown or unsupported option", "--no-binary-metadata-create");
+        assertTrue(configuration(parse("--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml",
+            "--no-binary-metdata-create")).noBinaryMetadataCreate());
+        invalid("require '--use-data-streamer'", "--allow-overwrite");
         invalid("Invalid DataStreamer setting", "--use-data-streamer", "--per-node-buffer-size", "0");
         invalid("Invalid DataStreamer setting", "--use-data-streamer", "--per-node-parallel-operations", "0");
         invalid("Invalid DataStreamer setting", "--use-data-streamer", "--per-thread-buffer-size", "0");
@@ -83,7 +85,7 @@ public class IgniteToIgniteMigrationCommandLineTest {
         IllegalArgumentException err = assertThrows(IllegalArgumentException.class, () -> parse(
             "--src-thin", "127.0.0.1:10800", "--dest-thin-config", "destination.xml", "--use-data-streamer"));
 
-        assertEquals("DataStreamer requires --dest-client-node-config.", err.getMessage());
+        assertEquals("DataStreamer requires '--dest-client-node-config'.", err.getMessage());
     }
 
     /** Help succeeds without any connection parameters. */
@@ -92,24 +94,39 @@ public class IgniteToIgniteMigrationCommandLineTest {
         assertEquals(0, IgniteToIgniteMigrationCommandLine.run("--help"));
     }
 
-    /** Valid options are parsed and the metastorage flag reaches the configuration. */
+    /** Cache definitions expose cache-specific filter and configuration transformer settings. */
+    @Test
+    public void testCacheConfigurationSettings() {
+        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+
+        assertNotNull(cfg.getCacheMigration().cacheConfigurationTransformer());
+    }
+
+    /** Valid options are parsed and applied to the configuration. */
     @Test
     public void testValidOptions() {
         Map<String, String> options = parse("--src-client-node-config", "src.xml",
-            "--dest-client-node-config", "dest.xml", "--ignore-default-filter");
+            "--dest-client-node-config", "dest.xml");
 
         IgniteToIgniteMigrationConfiguration cfg = IgniteToIgniteMigrationCommandLine.configuration(options);
 
-        assertTrue(cfg.metastorage().ignoreDefaultFilter());
-        assertEquals(256, cfg.cacheData().batchSize());
-        assertEquals(4, cfg.cacheData().readThreads());
-        assertEquals(4, cfg.cacheData().writeThreads());
-        assertEquals(CacheDataMigrationConfiguration.DFLT_QUEUE_CAPACITY, cfg.cacheData().queueCapacity());
+        assertEquals(1, cfg.getCacheData().batchSize());
+        assertEquals(1, cfg.getCacheData().readThreads());
+        assertEquals(1, cfg.getCacheData().writeThreads());
+        assertFalse(cfg.getCacheMigration().noCacheCreate());
+        assertEquals(CacheDataMigrationConfiguration.DFLT_QUEUE_CAPACITY, cfg.getCacheData().queueCapacity());
 
-        IgniteToIgniteMigrationConfiguration aliasCfg = IgniteToIgniteMigrationCommandLine.configuration(parse(
-            "--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml", "--skip-cdc-info"));
+        IgniteToIgniteMigrationConfiguration skipMetadata = IgniteToIgniteMigrationCommandLine.configuration(parse(
+            "--src-thin", "127.0.0.1:10800", "--dest-thin", "127.0.0.1:10801",
+            "--skip-expire-time", "--skip-cdc-info"));
 
-        assertTrue(aliasCfg.cacheData().skipConflictVersion());
+        assertTrue(skipMetadata.getCacheData().skipExpireTime());
+        assertTrue(skipMetadata.getCacheData().skipConflictVersion());
+
+        IgniteToIgniteMigrationConfiguration noCreate = configuration(parse(
+            "--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml", "--no-cache-create"));
+
+        assertTrue(noCreate.getCacheMigration().noCacheCreate());
 
         Map<String, String> thinOptions = parse("--src-thin", "127.0.0.1:10800,127.0.0.1:10801",
             "--dest-thin-config", "dest-thin.xml");
@@ -120,7 +137,7 @@ public class IgniteToIgniteMigrationCommandLineTest {
         IgniteToIgniteMigrationConfiguration explicit = configuration(parse(
             "--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml", "--read-threads", "3"));
 
-        assertEquals(3, explicit.cacheData().readThreads());
+        assertEquals(3, explicit.getCacheData().readThreads());
     }
 
     /** Configuration XML is loaded and all properties are applied correctly. */
@@ -136,8 +153,8 @@ public class IgniteToIgniteMigrationCommandLineTest {
             cfg.validate();
 
             // Shared settings
-            assertTrue(cfg.isNoBinaryMetadataCreate());
-            assertTrue(cfg.isNoMappingsCreate());
+            assertTrue(cfg.noBinaryMetadataCreate());
+            assertTrue(cfg.noMappingsCreate());
 
             // Cache selection
             assertFalse(cfg.getCacheMigration().moveDataStructures());
@@ -146,20 +163,21 @@ public class IgniteToIgniteMigrationCommandLineTest {
 
             // Cache creation policy
             assertTrue(cfg.getCacheMigration().createCacheIfNotExists());
+            assertTrue(cfg.getCacheMigration().noCacheCreate());
 
             // Data transfer
-            assertEquals(256, cfg.cacheData().batchSize());
-            assertEquals(4, cfg.cacheData().readThreads());
-            assertEquals(8, cfg.cacheData().writeThreads());
-            assertEquals(128, cfg.cacheData().queueCapacity());
-            assertEquals(1000, cfg.cacheData().readLimitInSec());
-            assertEquals(2000, cfg.cacheData().writeLimitInSec());
-            assertTrue(cfg.cacheData().skipExpireTime());
-            assertTrue(cfg.cacheData().skipConflictVersion());
-            assertFalse(cfg.cacheData().useDataStreamer());
+            assertEquals(256, cfg.getCacheData().batchSize());
+            assertEquals(4, cfg.getCacheData().readThreads());
+            assertEquals(8, cfg.getCacheData().writeThreads());
+            assertEquals(128, cfg.getCacheData().queueCapacity());
+            assertEquals(1000, cfg.getCacheData().readLimitInSec());
+            assertEquals(2000, cfg.getCacheData().writeLimitInSec());
+            assertTrue(cfg.getCacheData().skipExpireTime());
+            assertTrue(cfg.getCacheData().skipConflictVersion());
+            assertTrue(cfg.getCacheMigration().noCacheCreate());
+            assertFalse(cfg.getCacheData().useDataStreamer());
 
             // Metastorage
-            assertTrue(cfg.getMetastorage().isIgnoreDefaultFilter());
             assertEquals(1, cfg.getMetastorage().filters().size());
         }
     }
@@ -180,20 +198,29 @@ public class IgniteToIgniteMigrationCommandLineTest {
             IgniteToIgniteMigrationConfiguration xmlCfg = beans.values().iterator().next();
 
             Function<CacheConfiguration<?, ?>, CacheConfiguration<?, ?>> transformer = Function.identity();
-            xmlCfg.cacheMigration().setCacheConfigurationTransformer(transformer);
+            xmlCfg.getCacheMigration().setCacheConfigurationTransformer(transformer);
 
             IgniteToIgniteMigrationCommandLine.merge(cfg, xmlCfg, options);
 
-            assertTrue(cfg.cacheData().skipConflictVersion());
-            assertEquals(2, cfg.cacheData().readThreads());
-            assertEquals(8, cfg.cacheData().writeThreads());
-            assertEquals(128, cfg.cacheData().queueCapacity());
+            assertTrue(cfg.getCacheData().skipConflictVersion());
+            assertEquals(2, cfg.getCacheData().readThreads());
+            assertEquals(8, cfg.getCacheData().writeThreads());
+            assertEquals(128, cfg.getCacheData().queueCapacity());
             assertEquals(1, cfg.getMetastorage().filters().size());
             assertSame(transformer, cfg.getCacheMigration().cacheConfigurationTransformer());
         }
 
         // CLI-specified value takes precedence
-        assertEquals(512, cfg.cacheData().batchSize());
+        assertEquals(512, cfg.getCacheData().batchSize());
+
+        Map<String, String> noCreateOptions = parse("--src-thin", "localhost:10800",
+            "--dest-thin", "localhost:10801", "--no-cache-create");
+        IgniteToIgniteMigrationConfiguration noCreateCfg = configuration(noCreateOptions);
+        IgniteToIgniteMigrationConfiguration xmlCfg = new IgniteToIgniteMigrationConfiguration();
+
+        IgniteToIgniteMigrationCommandLine.merge(noCreateCfg, xmlCfg, noCreateOptions);
+
+        assertTrue(noCreateCfg.getCacheMigration().noCacheCreate());
     }
 
     /** */

@@ -24,9 +24,7 @@ import org.apache.ignite.client.IgniteClient;
 import org.apache.ignite.internal.client.thin.ClientBinary;
 import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.MigrationDestination;
-import org.apache.ignite.util.migration.MigrationTransformer;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
-import org.jetbrains.annotations.Nullable;
 
 import static org.apache.ignite.internal.MarshallerPlatformIds.JAVA_ID;
 
@@ -41,8 +39,8 @@ public class ThinClientTypeMappingsTransferrer extends AbstractCategoryTransferr
     }
 
     /** {@inheritDoc} */
-    @Override protected void doTransfer(MigrationDestination<?> dest, @Nullable MigrationTransformer<TypeMappingMigrationEntity> transformer) {
-        Object binary0 = src.binary();
+    @Override protected void doTransfer(MigrationDestination<?> dest) {
+        Object binary0 = origin.binary();
 
         if (!(binary0 instanceof ClientBinary cliBinary))
             throw new IgniteException("Thin source does not expose its type mappings handler.");
@@ -58,11 +56,11 @@ public class ThinClientTypeMappingsTransferrer extends AbstractCategoryTransferr
             try {
                 Class<?> cls = Class.forName(typeName, false, ldr);
 
-                transferEntity(dest, transformer, new TypeMappingMigrationEntity(JAVA_ID, type.typeId(), cls.getName()));
+                transferEntity(dest, new TypeMappingMigrationEntity(JAVA_ID, type.typeId(), cls.getName()));
             }
             catch (ClassNotFoundException ignored) {
-                warn("Thin source does not have a Java class mapping for binary type; skipping it " +
-                    "[typeName=" + typeName + ", typeId=" + type.typeId() + "].");
+                warn("Thin source does not have a Java class mapping for binary type, skipping it " +
+                    "[typeName='" + typeName + "', typeId=" + type.typeId() + "].");
             }
         }
     }

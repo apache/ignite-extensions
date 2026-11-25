@@ -27,9 +27,7 @@ import org.apache.ignite.internal.binary.BinaryMetadata;
 import org.apache.ignite.internal.client.thin.ClientBinary;
 import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.MigrationDestination;
-import org.apache.ignite.util.migration.MigrationTransformer;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
-import org.jetbrains.annotations.Nullable;
 
 /** Transfers binary metadata available to a thin-client source. */
 public class ThinClientBinaryMetadataTransferrer extends AbstractCategoryTransferrer<IgniteClient, BinaryMetadata> {
@@ -55,11 +53,8 @@ public class ThinClientBinaryMetadataTransferrer extends AbstractCategoryTransfe
     }
 
     /** {@inheritDoc} */
-    @Override protected void doTransfer(
-        MigrationDestination<?> dest,
-        @Nullable MigrationTransformer<BinaryMetadata> transformer
-    ) {
-        Object binary0 = src.binary();
+    @Override protected void doTransfer(MigrationDestination<?> dest) {
+        Object binary0 = origin.binary();
 
         if (!(binary0 instanceof ClientBinary cliBinary))
             throw new IgniteException("Thin source does not expose its binary metadata handler.");
@@ -68,7 +63,7 @@ public class ThinClientBinaryMetadataTransferrer extends AbstractCategoryTransfe
             BinaryMetadata metadata = cliBinary.binaryContext().metadata0(type.typeId());
 
             if (metadata != null)
-                transferEntity(dest, transformer, metadata);
+                transferEntity(dest, metadata);
         }
     }
 

@@ -37,6 +37,9 @@ public class CacheMigrationConfiguration {
     /** */
     private boolean createCacheIfNotExists;
 
+    /** Whether destination cache creation is disabled. */
+    private boolean noCacheCreate;
+
     /** */
     private Function<CacheConfiguration<?, ?>, CacheConfiguration<?, ?>> cacheCfgTransformer = Function.identity();
 
@@ -52,6 +55,7 @@ public class CacheMigrationConfiguration {
     /** Validates programmatic and Spring-configured cache selection values before connecting. */
     public void validate() {
         validatedNames(grpNames);
+
         Objects.requireNonNull(cacheCfgTransformer, "cache configuration transformer");
     }
 
@@ -73,6 +77,16 @@ public class CacheMigrationConfiguration {
     /** @return Whether existing destination caches are accepted. */
     public boolean createCacheIfNotExists() {
         return createCacheIfNotExists;
+    }
+
+    /** @return Whether destination cache creation is disabled. */
+    public boolean noCacheCreate() {
+        return noCacheCreate;
+    }
+
+    /** @param val Whether destination cache creation is disabled. */
+    public void setNoCacheCreate(boolean val) {
+        noCacheCreate = val;
     }
 
     /** @param names Source cache group names. */

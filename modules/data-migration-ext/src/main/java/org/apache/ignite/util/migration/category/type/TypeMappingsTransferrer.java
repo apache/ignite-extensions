@@ -24,9 +24,7 @@ import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.processors.marshaller.MappedName;
 import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.MigrationDestination;
-import org.apache.ignite.util.migration.MigrationTransformer;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
-import org.jetbrains.annotations.Nullable;
 
 /** Provides type mappings from a connected source. */
 public class TypeMappingsTransferrer extends AbstractCategoryTransferrer<IgniteEx, TypeMappingMigrationEntity> {
@@ -39,14 +37,14 @@ public class TypeMappingsTransferrer extends AbstractCategoryTransferrer<IgniteE
     }
 
     /** {@inheritDoc} */
-    @Override protected void doTransfer(MigrationDestination<?> dest, @Nullable MigrationTransformer<TypeMappingMigrationEntity> transformer) {
-        List<Map<Integer, MappedName>> mappings = src.context().marshallerContext().getCachedMappings();
+    @Override protected void doTransfer(MigrationDestination<?> dest) {
+        List<Map<Integer, MappedName>> mappings = origin.context().marshallerContext().getCachedMappings();
 
         for (int platform = 0; platform < mappings.size(); platform++) {
             for (Map.Entry<Integer, MappedName> entry : mappings.get(platform).entrySet()) {
                 TypeMappingMigrationEntity mapping = new TypeMappingMigrationEntity((byte)platform, entry.getKey(), entry.getValue().className());
 
-                transferEntity(dest, transformer, mapping);
+                transferEntity(dest, mapping);
             }
         }
     }

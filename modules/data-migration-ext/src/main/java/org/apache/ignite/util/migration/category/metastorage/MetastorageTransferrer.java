@@ -18,12 +18,9 @@
 package org.apache.ignite.util.migration.category.metastorage;
 
 import java.io.Serializable;
-import java.util.AbstractMap.SimpleImmutableEntry;
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
-import java.util.function.BiConsumer;
 import org.apache.ignite.IgniteCheckedException;
 import org.apache.ignite.IgniteException;
 import org.apache.ignite.IgniteLogger;
@@ -31,15 +28,12 @@ import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.util.typedef.T2;
 import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.MigrationDestination;
-import org.apache.ignite.util.migration.MigrationTransformer;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
-import org.jetbrains.annotations.Nullable;
 
 /**
- * Transfers all distributed metastorage entries. A default key filter skips entries that are not
- * portable to the destination cluster unless disabled in the configuration: the cluster identity,
- * graceful-stop node ids, and SQL views when the destination has no SQL schema. Configured key
- * filters and a transformer can additionally skip or transform entries.
+ * Transfers distributed metastorage entries. The portability filter excludes the cluster identity,
+ * graceful-stop node IDs, and SQL views when the destination has no SQL schema. Configured key
+ * filters can additionally skip entries.
  */
 public class MetastorageTransferrer extends AbstractCategoryTransferrer<IgniteEx, T2<String, Serializable>> {
     /** */
@@ -52,94 +46,58 @@ public class MetastorageTransferrer extends AbstractCategoryTransferrer<IgniteEx
     private static final String GRACEFUL_SHUTDOWN_KEY = "ignite.internal.graceful.shutdown";
 
     /** */
-    private final MetastorageMigrationConfiguration cfg;
+    private final MetastorageMigrationConfiguration mCfg;
 
     /** */
     private final boolean hasSqlSchemas;
-
-    /** Lazily computed; includes the SQL view prefix only when the destination has no SQL schema. */
-    private MetastorageKeyFilterTransformer notPortableKeyFilter;
 
     /**
      * @param from Migration source.
      * @param hasSqlSchemas Whether the destination has an SQL schema.
      * @param log Logger.
-     * @param cfg Metastorage transfer settings.
+     * @param mCfg Metastorage transfer settings.
      */
     public MetastorageTransferrer(
         IgniteEx from,
         boolean hasSqlSchemas,
         IgniteLogger log,
-        MetastorageMigrationConfiguration cfg
+        MetastorageMigrationConfiguration mCfg
     ) {
         super(from, MigrationCategory.METASTORAGE_ENTRY, Map.Entry.class, log);
 
         this.hasSqlSchemas = hasSqlSchemas;
-        this.cfg = cfg;
+        this.mCfg = mCfg;
     }
 
     /** {@inheritDoc} */
-    @Override protected void doTransfer(MigrationDestination<?> dest, @Nullable MigrationTransformer<T2<String, Serializable>> transformer) {
-        MetastorageKeyFilterTransformer notPortableFilter = cfg.ignoreDefaultFilter() ? null : notPortableKeyFilter();
-
-        BiConsumer<String, Serializable> transferEntry = (key, val) -> {
-            T2<String, Serializable> candidate = new T2(key, val);
-
-            // The default filter runs first, on the original key, so a later filter or transformer
-            // cannot re-enable copying of a non-portable key (e.g. by renaming it).
-            if (notPortableFilter != null && notPortableFilter.transform(candidate) == null) {
-                info("Skipped distributed metastorage entry [key='" + key + "', reason='not portable to the destination'].");
-
-                return;
-            }
-
-            for (MetastorageKeyFilterTransformer filter : cfg.filters()) {
-                if (filter.transform(candidate) == null) {
+    @Override protected void doTransfer(MigrationDestination<?> dest) {
+        List<MetastorageKeyFilter> filters = mCfg.filters();
+        try {
+            origin.context().distributedMetastorage().iterate("", (key, val) -> {
+                if (!portable(key) || filters.stream().anyMatch(filter -> filter.test(key))) {
                     info("Skipped distributed metastorage entry [key='" + key + "', reason='filtered out'].");
 
                     return;
                 }
-            }
 
-            if (transformer != null)
-                candidate = transformer.transform(candidate);
-
-            if (candidate == null) {
-                info("Skipped distributed metastorage entry [key='" + key + "', reason='filtered out'].");
-
-                return;
-            }
-
-            dest.accept(MigrationCategory.METASTORAGE_ENTRY, candidate);
-
-            info("Transferred distributed metadata: " + candidate.getKey() + '.');
-        };
-
-        try {
-            src.context().distributedMetastorage().iterate("", transferEntry);
+                transferEntity(dest, new T2<>(key, val));
+            });
         }
         catch (IgniteCheckedException e) {
             throw new IgniteException("Failed to read distributed metastorage entries.", e);
         }
     }
 
-    /**
-     * Lazily builds the not-portable key filter. The SQL view prefix is included only when the
-     * destination has no SQL schema, because views cannot be attached in that case.
-     */
-    private MetastorageKeyFilterTransformer notPortableKeyFilter() {
-        if (notPortableKeyFilter == null) {
-            List<String> prefixes = hasSqlSchemas
-                ? Collections.emptyList()
-                : Collections.singletonList(VIEW_PREFIX);
-
-            notPortableKeyFilter = new MetastorageKeyFilterTransformer(
-                Arrays.asList(CLUSTER_ID_TAG_KEY, GRACEFUL_SHUTDOWN_KEY),
-                prefixes
-            );
-        }
-
-        return notPortableKeyFilter;
+    /** {@inheritDoc} */
+    @Override protected String entityDescription(T2<String, Serializable> entry) {
+        return "distributed metastorage entry [key='" + entry.getKey() + "']";
     }
 
+    /** @return Whether the key can be copied by the portability filter. */
+    private boolean portable(String key) {
+        String normalized = key.toLowerCase(Locale.ROOT);
+
+        return !CLUSTER_ID_TAG_KEY.equals(normalized) && !GRACEFUL_SHUTDOWN_KEY.equals(normalized) &&
+            (hasSqlSchemas || !normalized.startsWith(VIEW_PREFIX));
+    }
 }

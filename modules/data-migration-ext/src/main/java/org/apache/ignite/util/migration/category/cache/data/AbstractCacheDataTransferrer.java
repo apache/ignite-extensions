@@ -18,27 +18,28 @@
 package org.apache.ignite.util.migration.category.cache.data;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import javax.cache.expiry.Duration;
 import javax.cache.expiry.ModifiedExpiryPolicy;
+import org.apache.ignite.Ignite;
 import org.apache.ignite.IgniteCheckedException;
 import org.apache.ignite.IgniteDataStreamer;
 import org.apache.ignite.IgniteException;
@@ -49,22 +50,20 @@ import org.apache.ignite.client.IgniteClient;
 import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.IgniteInterruptedCheckedException;
 import org.apache.ignite.internal.client.thin.TcpClientCache;
+import org.apache.ignite.internal.processors.cache.CacheType;
 import org.apache.ignite.internal.processors.cache.GridCacheContext;
 import org.apache.ignite.internal.processors.cache.IgniteInternalCache;
 import org.apache.ignite.internal.processors.cache.KeyCacheObject;
 import org.apache.ignite.internal.processors.cache.dr.GridCacheDrExpirationInfo;
 import org.apache.ignite.internal.processors.cache.dr.GridCacheDrInfo;
 import org.apache.ignite.internal.processors.cache.version.GridCacheVersion;
-import org.apache.ignite.internal.processors.datastructures.GridCacheCountDownLatchValue;
-import org.apache.ignite.internal.processors.datastructures.GridCacheLockState;
-import org.apache.ignite.internal.processors.datastructures.GridCacheSemaphoreState;
 import org.apache.ignite.internal.thread.IgniteThreadFactory;
 import org.apache.ignite.internal.util.BasicRateLimiter;
 import org.apache.ignite.internal.util.typedef.T3;
 import org.apache.ignite.internal.util.typedef.internal.U;
 import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.MigrationDestination;
-import org.apache.ignite.util.migration.MigrationTransformer;
+import org.apache.ignite.util.migration.category.cache.configuration.CacheConfigurationMigrationEntity;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 import org.jetbrains.annotations.Nullable;
 
@@ -83,14 +82,17 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
     /** Progress reporter thread name. */
     private static final String REPORTER_THREAD_NAME = "migration-cache-log";
 
+    /** Cache data worker thread name. */
+    private static final String WORKER_THREAD_NAME = "cache-data-migration";
+
     /** Data transfer knobs. */
-    protected final CacheDataMigrationConfiguration cfg;
+    protected final CacheDataMigrationConfiguration mCfg;
 
     /** Source cache name to destination cache name. */
     protected final Map<String, String> cacheNameMap;
 
     /** Bounded queue of writer batches. */
-    private final BlockingQueue<Batch> batches;
+    protected final BlockingQueue<CacheMigrationBatch> batches;
 
     /** Active source cursors. */
     protected final Set<QueryCursor<?>> cursors = ConcurrentHashMap.newKeySet();
@@ -110,36 +112,48 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
     /** Global write limiter. */
     protected final BasicRateLimiter writeLimiter;
 
-    /** Destination streamers; closed after all writer threads have finished. */
-    private final Map<String, IgniteDataStreamer<Object, Object>> streamers = new ConcurrentHashMap<>();
+    /** Destination streamers, allocated on the first streaming write. Guarded by this transferrer. */
+    private @Nullable Map<String, IgniteDataStreamer<Object, Object>> streamers;
 
-    /** Caches already reported as thin conflict-aware writes. */
-    private final Set<String> thinConflictWarned = ConcurrentHashMap.newKeySet();
+    /** Whether streamer cleanup has started. Guarded by this transferrer. */
+    private boolean streamersClosed;
+
+    /** Caches already reported as thin conflict-aware writes. Guarded by this transferrer. */
+    private @Nullable Set<String> thinConflictWarned;
+
+    /** First cache-data worker failure. */
+    private volatile Throwable workerFailure;
 
     /**
      * @param src Connected source.
      * @param log Logger.
-     * @param cfg Data transfer settings.
-     * @param cacheNameMap Source cache name to destination cache name.
+     * @param mCfg Data transfer settings.
+     * @param preparedCaches Selected cache configurations.
      */
     protected AbstractCacheDataTransferrer(
         SRC src,
         IgniteLogger log,
-        CacheDataMigrationConfiguration cfg,
-        Map<String, String> cacheNameMap
+        CacheDataMigrationConfiguration mCfg,
+        List<CacheConfigurationMigrationEntity> preparedCaches,
+        CacheType cacheType
     ) {
         super(src, MigrationCategory.CACHE_ENTRY, CacheMigrationEntry.class, log);
 
-        this.cfg = cfg;
-        this.cacheNameMap = Collections.unmodifiableMap(cacheNameMap);
-        this.batches = new ArrayBlockingQueue<>(cfg.queueCapacity());
+        this.mCfg = mCfg;
+        this.cacheNameMap = new HashMap<>(preparedCaches.size());
+
+        for (CacheConfigurationMigrationEntity cache : preparedCaches)
+            if (cache.type() == cacheType)
+                this.cacheNameMap.put(cache.sourceName(), cache.configuration().getName());
+
+        this.batches = new ArrayBlockingQueue<>(mCfg.queueCapacity());
         this.readers = new AtomicInteger();
-        this.readLimiter = new BasicRateLimiter(cfg.readLimitInSec());
-        this.writeLimiter = new BasicRateLimiter(cfg.writeLimitInSec());
+        this.readLimiter = new BasicRateLimiter(mCfg.readLimitInSec());
+        this.writeLimiter = new BasicRateLimiter(mCfg.writeLimitInSec());
     }
 
     /** {@inheritDoc} */
-    @Override protected void doTransfer(MigrationDestination<?> dest, @Nullable MigrationTransformer<CacheMigrationEntry> transformer) {
+    @Override protected void doTransfer(MigrationDestination<?> dest) {
         if (cacheNameMap.isEmpty()) {
             info("No caches selected for cache data transfer.");
 
@@ -147,55 +161,52 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
         }
 
         if (!(dest.origin() instanceof IgniteEx) && !(dest.origin() instanceof IgniteClient)) {
-            warn("Destination connection type is not recognized for optimized cache writes " +
-                "[type=" + (dest.origin() == null ? "null" : dest.origin().getClass().getSimpleName()) +
-                "]. Conflict versions, expiration metadata and DataStreamer are not available.");
+            warn("Destination connection type is not recognized for optimized cache writes. Conflict versions, " +
+                "expiration metadata and DataStreamer are not available.");
         }
 
-        beforeTransfer(dest, transformer);
+        beforeTransfer(dest);
 
-        int readThreads = cfg.readThreads();
-        int writeThreads = cfg.writeThreads();
-        int readWorkers = readWorkerCount(readThreads);
-        readers.set(readWorkers);
+        readers.set(mCfg.readThreads());
 
-        info("Cache data worker pools [readers=" + readWorkers + ", writers=" + writeThreads + "].");
-
-        boolean success = false;
-        BlockingQueue<Future<Void>> futures = new LinkedBlockingQueue<>();
-
-        ExecutorService tPool = Executors.newFixedThreadPool(
-            readWorkers + writeThreads,
-            new IgniteThreadFactory(null, "migration-cache-worker")
+        ExecutorService exec = Executors.newFixedThreadPool(
+            mCfg.readThreads() + mCfg.writeThreads(),
+            new IgniteThreadFactory(null, WORKER_THREAD_NAME)
         );
-
-        ExecutorCompletionService<Void> exec = new ExecutorCompletionService<>(tPool, futures);
 
         ScheduledExecutorService reporter = Executors.newSingleThreadScheduledExecutor(
             new IgniteThreadFactory(null, REPORTER_THREAD_NAME));
 
+        boolean success = false;
+
         try {
-            reporter.scheduleAtFixedRate(this::logProgress, PROGRESS_PERIOD, PROGRESS_PERIOD, TimeUnit.SECONDS);
+            workerFailure = null;
 
-            submitReadTasks(exec, readWorkers, dest, transformer);
+            reporter.scheduleAtFixedRate(() -> info("Migration records [read=" + read.get() + ", written=" +
+                written.get() + "]."), PROGRESS_PERIOD, PROGRESS_PERIOD, TimeUnit.SECONDS);
 
-            for (int i = 0; i < writeThreads; i++)
-                exec.submit(() -> write(dest));
+            submitReadTasks(exec, mCfg.readThreads(), dest);
 
-            for (int i = 0; i < readWorkers + writeThreads; i++)
-                futures.take().get();
+            for (int i = 0; i < mCfg.writeThreads(); i++)
+                submitWorker(exec, () -> write(dest));
+
+            exec.shutdown();
+
+            while (!exec.awaitTermination(1, TimeUnit.MINUTES)) {
+                // Wait until all workers finish.
+            }
+
+            if (workerFailure != null)
+                throw new IgniteException("Migration worker failed.", workerFailure);
 
             success = true;
 
-            logProgress();
+            info("Migration records [read=" + read.get() + ", written=" + written.get() + "].");
         }
         catch (InterruptedException e) {
             Thread.currentThread().interrupt();
 
             throw new IgniteException("Migration interrupted.", e);
-        }
-        catch (ExecutionException e) {
-            throw new IgniteException("Migration worker failed.", e.getCause());
         }
         finally {
             reporter.shutdownNow();
@@ -203,61 +214,77 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
             cursors.forEach(cursor -> U.close(cursor, log));
 
             try {
-                if (success)
-                    flushStreamers();
-                else
-                    discardStreamers();
+                closeStreamers(success);
             }
             finally {
-                stopPool(tPool, success);
+                if (success)
+                    exec.shutdown();
+                else
+                    exec.shutdownNow();
             }
         }
     }
 
-    /** Stops a transferrer-owned executor. */
-    private static void stopPool(ExecutorService pool, boolean success) {
-        if (success)
-            pool.shutdown();
-        else
-            pool.shutdownNow();
+    /** Runs a worker and stops the pool immediately if the worker fails. */
+    protected final void submitWorker(ExecutorService pool, Callable<Void> worker) {
+        try {
+            pool.execute(() -> {
+                try {
+                    worker.call();
+                }
+                catch (Throwable e) {
+                    synchronized (this) {
+                        if (workerFailure == null)
+                            workerFailure = e;
+                    }
+
+                    if (e instanceof InterruptedException)
+                        Thread.currentThread().interrupt();
+
+                    pool.shutdownNow();
+                }
+            });
+        }
+        catch (RejectedExecutionException e) {
+            if (workerFailure == null)
+                throw e;
+        }
     }
 
     /**
      * Hook run once, after the empty-selection check and before the worker pools are created.
      * Default: no-op.
      */
-    protected void beforeTransfer(MigrationDestination<?> dest, @Nullable MigrationTransformer<CacheMigrationEntry> transformer) {
+    protected void beforeTransfer(MigrationDestination<?> dest) {
         // No-op.
     }
 
-    /** @param readerThreads Configured reader worker count. @return Number of reader workers to start. */
-    protected abstract int readWorkerCount(int readerThreads);
+    /** @return Whether the source scan provides entry versions and expiry timestamps. */
+    protected abstract boolean sourceProvidesEntryMetadata();
 
     /**
      * Submits one read task per reader worker.
      *
      * @param exec Worker completion service.
-     * @param readWorkers Number of reader workers.
+     * @param readThreads Number of reader threads.
      * @param dest Migration destination.
-     * @param transformer Entry transformer.
      */
     protected abstract void submitReadTasks(
-        ExecutorCompletionService<Void> exec,
-        int readWorkers,
-        MigrationDestination<?> dest,
-        @Nullable MigrationTransformer<CacheMigrationEntry> transformer
+        ExecutorService exec,
+        int readThreads,
+        MigrationDestination<?> dest
     );
 
     /** Consumes writer batches until every reader has finished. */
     private Void write(MigrationDestination<?> dest) throws IgniteInterruptedCheckedException {
         try {
             while (readers.get() != 0 || !batches.isEmpty()) {
-                Batch batch = batches.poll(100, TimeUnit.MILLISECONDS);
+                CacheMigrationBatch batch = batches.poll(100, TimeUnit.MILLISECONDS);
 
                 if (batch != null) {
                     writeLimiter.acquire(batch.entries.size());
 
-                    writeBatch(dest, batch.cache, batch.entries);
+                    writeBatch(dest, batch);
 
                     written.addAndGet(batch.entries.size());
                 }
@@ -273,20 +300,15 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
     }
 
     /** Writes a batch using the best API exposed by the destination connection. */
-    void writeBatch(MigrationDestination<?> dest, String cache, List<CacheMigrationEntry> entries) {
+    void writeBatch(MigrationDestination<?> dest, CacheMigrationBatch batch) {
         Object origin = dest.origin();
 
         if (origin instanceof IgniteEx ig)
-            writeThickBatch(ig, cache, entries);
+            writeBatchWithThickClient(ig, batch);
         else if (origin instanceof IgniteClient client)
-            writeThinBatch(client, cache, entries);
+            writeBatchWithThinClient(client, batch);
         else
-            dest.acceptAll(MigrationCategory.CACHE_ENTRY, new ArrayList<>(entries));
-    }
-
-    /** Logs read/write totals. */
-    protected void logProgress() {
-        info("Migration records [read=" + read.get() + ", written=" + written.get() + "].");
+            dest.acceptAll(MigrationCategory.CACHE_ENTRY, batch.entries);
     }
 
     /**
@@ -308,201 +330,219 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
     /**
      * Adds an entry to the in-progress batch, flushing and resetting it once the batch is full.
      *
-     * @param destCache Destination cache.
      * @param item Entry.
      * @param batch Current batch buffer.
      * @return The buffer to keep appending to (a fresh one if the previous was flushed).
      * @throws InterruptedException If the writer queue is full and the reader is interrupted while blocking.
      */
-    protected final List<CacheMigrationEntry> addBatchEntry(
-        String destCache,
-        CacheMigrationEntry item,
-        List<CacheMigrationEntry> batch
+    protected final CacheMigrationBatch addBatchEntry(
+        CacheMigrationBatch batch,
+        CacheMigrationEntry item
     ) throws InterruptedException {
         batch.add(item);
 
-        if (batch.size() == cfg.batchSize()) {
-            batches.put(new Batch(destCache, batch));
+        if (batch.entries.size() == mCfg.batchSize()) {
+            batches.put(batch);
 
-            return new ArrayList<>(cfg.batchSize());
+            return new CacheMigrationBatch(batch.cacheName, mCfg.batchSize());
         }
 
         return batch;
     }
 
-    /**
-     * Publishes a final partial batch.
-     *
-     * @param destCache Destination cache.
-     * @param batch Batch buffer.
-     * @throws InterruptedException If the writer queue is full and the reader is interrupted while blocking.
-     */
-    protected final void flushBatch(String destCache, List<CacheMigrationEntry> batch) throws InterruptedException {
-        if (!batch.isEmpty())
-            batches.put(new Batch(destCache, batch));
+    /** Creates an empty batch for a destination cache. */
+    protected final CacheMigrationBatch newEntryBatch(String destCache) {
+        return new CacheMigrationBatch(destCache, mCfg.batchSize());
     }
 
-    /**
-     * Flushes the DataStreamer buffers once every writer thread has finished.
-     *
-     * @throws IgniteException If a buffer cannot be flushed.
-     */
-    private void flushStreamers() {
+    /** Flushes or discards DataStreamer buffers once every writer thread has finished. */
+    private void closeStreamers(boolean flush) {
         IgniteException error = null;
+        Collection<IgniteDataStreamer<Object, Object>> toClose;
 
-        for (IgniteDataStreamer<Object, Object> streamer : streamers.values()) {
-            try {
-                streamer.close();
-            }
-            catch (RuntimeException e) {
-                if (error == null)
-                    error = new IgniteException("Failed to flush DataStreamer migration buffers.", e);
-                else
-                    error.addSuppressed(e);
-            }
+        synchronized (this) {
+            streamersClosed = true;
+            toClose = streamers == null ? Collections.emptyList() : streamers.values();
+            streamers = null;
         }
 
-        streamers.clear();
+        for (IgniteDataStreamer<Object, Object> streamer : toClose) {
+            try {
+                streamer.close(!flush);
+            }
+            catch (Throwable e) {
+                if (flush) {
+                    if (error == null)
+                        error = new IgniteException("Failed to flush DataStreamer migration buffers.", e);
+                    else
+                        error.addSuppressed(e);
+                }
+                else
+                    warn("Failed to cancel DataStreamer after migration failure.", e);
+            }
+        }
 
         if (error != null)
             throw error;
     }
 
-    /** Discards unflushed DataStreamer buffers after a failed migration. */
-    private void discardStreamers() {
-        for (IgniteDataStreamer<Object, Object> streamer : streamers.values()) {
-            try {
-                streamer.close(true);
-            }
-            catch (RuntimeException e) {
-                log.warning("Failed to cancel DataStreamer after migration failure.", e);
-            }
-        }
+    /** Gets or creates the streamer for a destination cache. */
+    private synchronized IgniteDataStreamer<Object, Object> streamer(IgniteEx ig, String name) {
+        if (streamersClosed)
+            throw new IgniteException("Migration streamers are already closed.");
 
-        streamers.clear();
+        if (streamers == null)
+            streamers = new HashMap<>();
+
+        return streamers.computeIfAbsent(name, key -> {
+            IgniteDataStreamer<Object, Object> res = ig.dataStreamer(key);
+
+            try {
+                res.skipStore(true);
+
+                mCfg.dataStreamerConfiguration().accept(res);
+
+                return res;
+            }
+            catch (Throwable e) {
+                res.close(true);
+
+                throw e;
+            }
+        });
     }
 
-    /** Writes a batch to a thick destination with internal, conflict- and expiry-aware operations. */
-    private void writeThickBatch(IgniteEx ig, String name, List<CacheMigrationEntry> entries) {
-        IgniteInternalCache<Object, Object> internal = ig.cachex(name).keepBinary().withSkipStore();
-        GridCacheContext<Object, Object> ctx = internal.context();
-        boolean keepVer = !cfg.skipConflictVersion();
+    /** Writes a batch to a {@link Ignite}. */
+    private void writeBatchWithThickClient(IgniteEx dest, CacheMigrationBatch entryBatch) {
+        IgniteInternalCache<Object, Object> cache = dest.cachex(entryBatch.cacheName);
 
-        if (cfg.useDataStreamer()) {
-            if (entries.stream().anyMatch(e -> keepVer && e.version() != null ||
-                !cfg.skipExpireTime() && e.expireTime() != null)) {
-                throw new IgniteException("DataStreamer cannot preserve entry metadata. " +
-                    "Use --skip-conflict-version and --skip-expire-time, or disable DataStreamer.");
+        if (cache == null) {
+            try {
+                dest.context().cache().getOrStartCache(entryBatch.cacheName);
+            }
+            catch (IgniteCheckedException e) {
+                throw new IgniteException("Failed to start destination cache [cache='" + entryBatch.cacheName + "'].", e);
             }
 
-            IgniteDataStreamer<Object, Object> streamer = streamers.computeIfAbsent(name, key -> {
-                IgniteDataStreamer<Object, Object> res = ig.dataStreamer(key);
+            cache = dest.cachex(entryBatch.cacheName);
+        }
 
-                try {
-                    res.skipStore(true);
-                    cfg.dataStreamerConfiguration().accept(res);
+        cache = cache.keepBinary().withSkipStore();
 
-                    return res;
-                }
-                catch (RuntimeException e) {
-                    res.close(true);
+        boolean keepVer = !mCfg.skipConflictVersion() && (sourceProvidesEntryMetadata() || entryBatch.hasVersions);
 
-                    throw e;
-                }
-            });
+        if (mCfg.useDataStreamer()) {
+            if (!mCfg.skipConflictVersion() && entryBatch.hasVersions || !mCfg.skipExpireTime() && entryBatch.hasExpireTime) {
+                throw new IgniteException("DataStreamer cannot preserve cache entry metadata. " +
+                    "Use '--skip-cdc-info' and '--skip-expire-time', or disable DataStreamer.");
+            }
 
-            for (CacheMigrationEntry entry : entries)
-                streamer.addData(destinationKey(entry.key()), destinationValue(ctx, entry));
+            IgniteDataStreamer<Object, Object> streamer = streamer(dest, entryBatch.cacheName);
+
+            for (CacheMigrationEntry entry : entryBatch.entries)
+                streamer.addData(entry.key(), destinationValue(cache.context(), entry));
 
             return;
         }
 
-        if (keepVer && !ctx.conflictNeedResolve()) {
+        if (keepVer && !cache.context().conflictNeedResolve()) {
             throw new IgniteException("Conflict resolution must be configured on the destination servers " +
-                "and client node to preserve conflict versions [cache=" + name +
-                "]. Use --skip-conflict-version to ignore source versions.");
+                "and client node to preserve conflict versions [cache='" + entryBatch.cacheName + "']. " +
+                "Use '--skip-cdc-info' to ignore source versions.");
         }
 
-        if (keepVer || !cfg.skipExpireTime() && entries.stream().anyMatch(e -> e.expireTime() != null)) {
+        if (keepVer || !mCfg.skipExpireTime() && entryBatch.hasExpireTime) {
             Map<KeyCacheObject, GridCacheDrInfo> batch = new LinkedHashMap<>();
 
-            for (CacheMigrationEntry entry : entries) {
-                long expire = cfg.skipExpireTime() || entry.expireTime() == null ? 0 : entry.expireTime();
+            for (CacheMigrationEntry entry : entryBatch.entries) {
+                long expire = mCfg.skipExpireTime() || entry.expireTime() == null ? 0 : entry.expireTime();
 
                 if (expire > 0 && expire <= System.currentTimeMillis())
                     continue;
 
-                GridCacheVersion ver = keepVer ? entry.version() :
-                    ctx.versions().next(ctx.affinity().affinityTopologyVersion().topologyVersion());
+                GridCacheVersion ver = keepVer
+                    ? entry.version()
+                    : cache.context().versions().next(cache.context().affinity().affinityTopologyVersion().topologyVersion());
 
                 if (ver == null)
-                    throw new IgniteException("Missing source conflict version [cache=" + name + "].");
+                    throw new IgniteException("Missing source conflict version [cache='" + entryBatch.cacheName + "'].");
 
                 ver = ver.conflictVersion();
 
-                Object key = destinationKey(entry.key());
-                KeyCacheObject cacheKey = ctx.toCacheKeyObject(key);
-                Object val = destinationValue(ctx, entry);
+                KeyCacheObject cacheKey = cache.context().toCacheKeyObject(entry.key());
+                Object val = destinationValue(cache.context(), entry);
 
-                batch.put(cacheKey, expire == 0 ? new GridCacheDrInfo(ctx.toCacheObject(val), ver) :
-                    new GridCacheDrExpirationInfo(ctx.toCacheObject(val), ver, 0, expire));
+                batch.put(cacheKey, expire == 0 ? new GridCacheDrInfo(cache.context().toCacheObject(val), ver) :
+                    new GridCacheDrExpirationInfo(cache.context().toCacheObject(val), ver, 0, expire));
             }
 
             if (!batch.isEmpty()) {
                 try {
-                    internal.putAllConflict(batch);
+                    cache.putAllConflict(batch);
                 }
                 catch (IgniteCheckedException e) {
-                    throw new IgniteException("Failed to write conflict-aware batch [cache=" + name + "].", e);
+                    throw new IgniteException("Failed to write conflict-aware batch [cache='" + entryBatch.cacheName + "'].", e);
                 }
             }
         }
         else {
             Map<Object, Object> batch = new LinkedHashMap<>();
 
-            for (CacheMigrationEntry entry : entries)
-                batch.put(destinationKey(entry.key()), destinationValue(ctx, entry));
+            for (CacheMigrationEntry entry : entryBatch.entries)
+                batch.put(entry.key(), destinationValue(cache.context(), entry));
 
-            if (!cfg.skipExpireTime())
-                internal = internal.withExpiryPolicy(new ModifiedExpiryPolicy(Duration.ETERNAL));
+            if (!mCfg.skipExpireTime() && sourceProvidesEntryMetadata())
+                cache = cache.withExpiryPolicy(new ModifiedExpiryPolicy(Duration.ETERNAL));
 
             try {
                 if (batch.size() == 1) {
                     Map.Entry<Object, Object> entry = batch.entrySet().iterator().next();
 
-                    internal.put(entry.getKey(), entry.getValue());
+                    cache.put(entry.getKey(), entry.getValue());
                 }
                 else if (!batch.isEmpty())
-                    internal.putAll(batch);
+                    cache.putAll(batch);
             }
             catch (IgniteCheckedException e) {
-                throw new IgniteException("Failed to write batch [cache=" + name + "].", e);
+                throw new IgniteException("Failed to write batch [cache='" + entryBatch.cacheName + "'].", e);
             }
         }
     }
 
-    /** Writes a batch to a thin-client destination with the public client cache APIs. */
+    /** Writes a batch to a {@link IgniteClient} with the public client cache APIs. */
     @SuppressWarnings("unchecked")
-    private void writeThinBatch(IgniteClient client, String name, List<CacheMigrationEntry> entries) {
-        ClientCache<Object, Object> cache = client.<Object, Object>cache(name).withKeepBinary();
-        boolean keepVer = !cfg.skipConflictVersion();
-        boolean hasVersions = entries.stream().anyMatch(e -> e.version() != null);
+    private void writeBatchWithThinClient(IgniteClient dest, CacheMigrationBatch entryBatch) {
+        List<CacheMigrationEntry> entries = entryBatch.entries;
+        ClientCache<Object, Object> cache = dest.cache(entryBatch.cacheName).withKeepBinary();
+
         long now = System.currentTimeMillis();
 
-        if (keepVer && hasVersions) {
-            if (entries.stream().anyMatch(e -> e.version() == null))
-                throw new IgniteException("Thin conflict-aware batch contains entries without versions [cache=" +
-                    name + "].");
+        boolean keepVer = !mCfg.skipConflictVersion() && (sourceProvidesEntryMetadata() || entryBatch.hasVersions);
 
-            if (thinConflictWarned.add(name))
-                log.warning("Preserving source conflict versions through a thin destination uses Ignite's " +
+        if (keepVer) {
+            boolean firstConflictWrite;
+
+            synchronized (this) {
+                if (thinConflictWarned == null)
+                    thinConflictWarned = new HashSet<>();
+
+                firstConflictWrite = thinConflictWarned.add(entryBatch.cacheName);
+            }
+
+            if (firstConflictWrite) {
+                warn("Preserving source conflict versions through a thin destination uses Ignite's " +
                     "internal conflict-aware client operation; the destination cluster must have conflict " +
-                    "resolution enabled [cache=" + name + "].");
+                    "resolution enabled [cache='" + entryBatch.cacheName + "'].");
+            }
 
             Map<Object, T3<Object, GridCacheVersion, Long>> conflictBatch = new LinkedHashMap<>();
 
             for (CacheMigrationEntry entry : entries) {
-                long expire = cfg.skipExpireTime() || entry.expireTime() == null ? 0 : entry.expireTime();
+                if (entry.version() == null)
+                    throw new IgniteException("Thin conflict-aware batch contains entries without versions [cache='" +
+                        entryBatch.cacheName + "'].");
+
+                long expire = mCfg.skipExpireTime() || entry.expireTime() == null ? 0 : entry.expireTime();
 
                 if (expire > 0 && expire <= now)
                     continue;
@@ -516,8 +556,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
             return;
         }
 
-        boolean hasExpiry = !cfg.skipExpireTime() && entries.stream()
-            .anyMatch(e -> e.expireTime() != null && e.expireTime() > now);
+        boolean hasExpiry = !mCfg.skipExpireTime() && entryBatch.hasExpireTime;
 
         if (!hasExpiry) {
             Map<Object, Object> values = new LinkedHashMap<>();
@@ -538,79 +577,48 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
             if (expire > 0 && expire <= now)
                 continue;
 
-            Duration ttl = expire == 0 ? Duration.ETERNAL :
-                new Duration(TimeUnit.MILLISECONDS, expire - now);
+            Duration ttl = expire == 0 ? Duration.ETERNAL : new Duration(TimeUnit.MILLISECONDS, expire - now);
 
             cache.withExpirePolicy(new ModifiedExpiryPolicy(ttl)).put(entry.key(), entry.value());
         }
     }
 
-    /** Discards any source-side cached affinity partition. */
-    private static Object destinationKey(Object key) {
-        return key instanceof KeyCacheObject ? ((KeyCacheObject)key).copy(-1) : key;
+    /** Prepares an entry value for this transferrer's destination cache. */
+    protected Object destinationValue(GridCacheContext<?, ?> ctx, CacheMigrationEntry entry) {
+        return entry.value();
     }
 
-    /** */
-    private static Object destinationValue(GridCacheContext<?, ?> ctx, CacheMigrationEntry entry) {
-        return ctx.dataStructuresCache() ? dataStructureValue(ctx, entry.value()) : entry.value();
-    }
-
-    /** Rebase cluster timestamps without transferring source node/thread ownership. */
-    private static Object dataStructureValue(GridCacheContext<?, ?> ctx, Object val) {
-        long gridStartTime = ctx.discovery().gridStartTime();
-
-        if (val instanceof GridCacheCountDownLatchValue latch) {
-            GridCacheCountDownLatchValue res = new GridCacheCountDownLatchValue(latch.initialCount(),
-                latch.autoDelete(), gridStartTime);
-
-            res.set(latch.get());
-
-            return res;
-        }
-
-        if (val instanceof GridCacheSemaphoreState sem) {
-            if (sem.getWaiters() != null && sem.getWaiters().values().stream().anyMatch(cnt -> cnt != 0))
-                throw new IgniteException("Cannot migrate a semaphore with acquired permits.");
-
-            GridCacheSemaphoreState res = new GridCacheSemaphoreState(sem.getCount(), new HashMap<>(),
-                sem.isFailoverSafe(), gridStartTime);
-
-            res.setBroken(sem.isBroken());
-
-            return res;
-        }
-
-        if (val instanceof GridCacheLockState lock) {
-            if (lock.get() != 0 || !lock.getNodes().isEmpty() ||
-                lock.getConditionMap().values().stream().anyMatch(nodes -> !nodes.isEmpty()) ||
-                lock.getSignals() != null && lock.getSignals().values().stream().anyMatch(signals -> !signals.isEmpty()))
-                throw new IgniteException("Cannot migrate a lock with an owner, waiters or pending signals.");
-
-            GridCacheLockState res = new GridCacheLockState(0, null, 0, lock.isFailoverSafe(), lock.isFair(), gridStartTime);
-
-            res.setConditionMap(new HashMap<>(lock.getConditionMap()));
-
-            return res;
-        }
-
-        return val;
-    }
-
-    /** A batch of entries bound to a single destination cache; exclusively owned by a writer after publication. */
-    private static final class Batch {
+    /** A batch of entries and their metadata flags, exclusively owned by one reader or writer. */
+    protected static final class CacheMigrationBatch {
         /** Destination cache name. */
-        private final String cache;
+        private final String cacheName;
 
         /** Batch entries. */
         private final List<CacheMigrationEntry> entries;
 
-        /**
-         * @param cache Destination cache.
-         * @param entries Batch entries.
-         */
-        Batch(String cache, List<CacheMigrationEntry> entries) {
-            this.cache = cache;
-            this.entries = entries;
+        /** Whether any entry has a conflict version. */
+        private boolean hasVersions;
+
+        /** Whether any entry has an expiration timestamp. */
+        private boolean hasExpireTime;
+
+        /** @param cacheName Destination cache. @param capacity Initial entry capacity. */
+        CacheMigrationBatch(String cacheName, int capacity) {
+            this.cacheName = cacheName;
+            this.entries = new ArrayList<>(capacity);
+        }
+
+        /** Adds an entry and records its metadata while the reader is already visiting it. */
+        void add(CacheMigrationEntry entry) {
+            entry.cacheName(cacheName);
+            entries.add(entry);
+            hasVersions |= entry.version() != null;
+            hasExpireTime |= entry.expireTime() != null;
+        }
+
+        /** @return Whether the batch has no entries. */
+        protected boolean isEmpty() {
+            return entries.isEmpty();
         }
     }
 }

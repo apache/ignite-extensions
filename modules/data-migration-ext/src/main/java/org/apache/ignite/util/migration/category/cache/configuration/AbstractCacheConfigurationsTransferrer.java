@@ -21,20 +21,17 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.apache.ignite.Ignite;
 import org.apache.ignite.IgniteException;
 import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.internal.processors.cache.CacheType;
 import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.MigrationDestination;
-import org.apache.ignite.util.migration.MigrationTransformer;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
-import org.jetbrains.annotations.Nullable;
 
 /**
  * Transfers cache configurations to the destination.
@@ -43,139 +40,92 @@ import org.jetbrains.annotations.Nullable;
  */
 public abstract class AbstractCacheConfigurationsTransferrer<SRC> extends AbstractCategoryTransferrer<SRC, CacheConfigurationMigrationEntity> {
     /** Cache migration settings. */
-    private final CacheMigrationConfiguration cfg;
+    protected final CacheMigrationConfiguration mCfg;
 
-    /** Memoized prepared cache list. */
-    private List<CacheConfigurationMigrationEntity> prepared;
+    /** Whether this transferrer handles user caches. {@code False} selects data-structure caches. */
+    private final boolean userCache;
 
-    /** Transformer used for the memoized list. */
-    private MigrationTransformer<CacheConfigurationMigrationEntity> preparedTr;
+    /** Prepared cache definitions. */
+    private List<CacheConfigurationMigrationEntity> cacheCfgs = Collections.emptyList();
 
     /**
      * @param src Connected source.
-     * @param cfg Cache selection and creation settings.
+     * @param mCfg Migration settings.
      * @param log Logger.
      */
-    protected AbstractCacheConfigurationsTransferrer(SRC src, CacheMigrationConfiguration cfg, IgniteLogger log) {
+    protected AbstractCacheConfigurationsTransferrer(
+        SRC src,
+        CacheMigrationConfiguration mCfg,
+        boolean userCache,
+        IgniteLogger log
+    ) {
         super(src, MigrationCategory.CACHE_CONFIGURATION, CacheConfigurationMigrationEntity.class, log);
 
-        this.cfg = cfg;
+        this.mCfg = mCfg;
+        this.userCache = userCache;
     }
 
-    /**
-     * Returns the source-to-destination cache name mapping for the selected caches,
-     * applying the same filters and transformers as the configuration transfer.
-     *
-     * @param destSupportsDs Whether the destination supports data structure caches.
-     * @param transformer Cache entity transformer.
-     * @return Source cache name to destination cache name.
-     */
-    public Map<String, String> cacheNameMap(
-        boolean destSupportsDs,
-        MigrationTransformer<CacheConfigurationMigrationEntity> transformer
-    ) {
-        List<CacheConfigurationMigrationEntity> caches = prepare(destSupportsDs, transformer);
-        Map<String, String> map = new LinkedHashMap<>(caches.size());
-
-        for (CacheConfigurationMigrationEntity c : caches)
-            map.put(c.sourceName(), c.configuration().getName());
-
-        return Collections.unmodifiableMap(map);
+    /** @return Cache definitions prepared by the cache-configuration transfer. */
+    public List<CacheConfigurationMigrationEntity> cachesConfigurations() {
+        return cacheCfgs;
     }
 
     /** @return Source cache definitions. */
     protected abstract Collection<CacheConfigurationMigrationEntity> sourceCaches();
 
-    /** Returns the prepared cache list, memoized by transformer identity. */
-    private List<CacheConfigurationMigrationEntity> prepare(
-        boolean destSupportsDs,
-        MigrationTransformer<CacheConfigurationMigrationEntity> transformer
-    ) {
-        if (prepared == null || preparedTr != transformer) {
-            prepared = prepareCacheList(destSupportsDs, transformer);
-            preparedTr = transformer;
+    /** {@inheritDoc} */
+    @Override protected void doTransfer(MigrationDestination<?> dest) {
+        cacheCfgs = new ArrayList<>();
+
+        Set<String> dstNames = new HashSet<>();
+
+        for (CacheConfigurationMigrationEntity item : sourceCaches()) {
+            if (item.type() != (userCache ? CacheType.USER : CacheType.DATA_STRUCTURES))
+                continue;
+
+            if (!mCfg.includes(item.configuration())) {
+                info("Skipped cache [sourceName='" + item.sourceName() + "', reason='cache group filter'].");
+
+                continue;
+            }
+
+            CacheConfiguration<?, ?> cacheCfg = mCfg.cacheConfigurationTransformer().apply(item.configuration());
+
+            if (cacheCfg == null) {
+                info("Skipped cache [sourceName='" + item.sourceName() + "', reason='configuration transformer returned null'].");
+
+                continue;
+            }
+
+            if (cacheCfg.getName() == null || cacheCfg.getName().isEmpty() || !dstNames.add(cacheCfg.getName()))
+                throw new IgniteException("Invalid or duplicate transformed cache name [cache='" + cacheCfg.getName() + "'].");
+
+            cacheCfgs.add(new CacheConfigurationMigrationEntity(
+                item.sourceName(),
+                cacheCfg,
+                item.sql(),
+                item.type(),
+                mCfg.createCacheIfNotExists()
+            ));
         }
 
-        return prepared;
-    }
-
-    /** {@inheritDoc} */
-    @Override protected void doTransfer(MigrationDestination<?> dest, @Nullable MigrationTransformer<CacheConfigurationMigrationEntity> transformer) {
-        MigrationTransformer<CacheConfigurationMigrationEntity> tr =
-            transformer == null ? item -> item : transformer;
-        boolean destSupportsDs = dest.origin() instanceof org.apache.ignite.internal.IgniteEx;
-        List<CacheConfigurationMigrationEntity> caches = prepare(destSupportsDs, tr);
-
-        if (caches.isEmpty()) {
+        if (cacheCfgs.isEmpty()) {
             info("No caches selected for cache configuration migration.");
 
             return;
         }
 
-        for (CacheConfigurationMigrationEntity cache : caches) {
-            dest.accept(MigrationCategory.CACHE_CONFIGURATION, cache);
+        if (mCfg.noCacheCreate()) {
+            info("Cache configuration transfer is disabled; selected cache mappings are prepared for data transfer.");
 
-            info("Transferred cache configuration [sourceName=" + cache.sourceName() + ", destinationName=" +
-                cache.configuration().getName() + ", sql=" + cache.sql() + ", configuration=" + cache.configuration() + "].");
-        }
-    }
-
-    /** */
-    private List<CacheConfigurationMigrationEntity> prepareCacheList(
-        boolean destSupportDataStructures,
-        MigrationTransformer<CacheConfigurationMigrationEntity> transformer
-    ) {
-        List<CacheConfigurationMigrationEntity> sel = new ArrayList<>();
-        Set<String> dstNames = new HashSet<>();
-
-        for (CacheConfigurationMigrationEntity item : sourceCaches()) {
-            if (!cfg.includes(item.configuration())) {
-                if (log.isInfoEnabled())
-                    log.info("Skipped cache [sourceName=" + item.sourceName() + ", reason='cache group filter'].");
-
-                continue;
-            }
-
-            if (item.type() == CacheType.DATA_STRUCTURES && (!cfg.moveDataStructures() || !destSupportDataStructures)) {
-                if (log.isInfoEnabled())
-                    log.info("Skipped data structure cache [sourceName=" + item.sourceName() + ", reason='" +
-                        (!cfg.moveDataStructures() ? "move-data-structures=false" :
-                            "destination does not support data structures") + "'].");
-
-                continue;
-            }
-
-            String grpName = item.configuration().getGroupName();
-            CacheConfigurationMigrationEntity cache = transformer.transform(item);
-
-            if (cache == null) {
-                if (log.isInfoEnabled())
-                    log.info("Skipped cache [sourceName=" + item.sourceName() + ", reason='cache transformer returned null'].");
-
-                continue;
-            }
-
-            CacheConfiguration<?, ?> cacheCfg = cfg.cacheConfigurationTransformer().apply(cache.configuration());
-
-            if (cacheCfg == null) {
-                if (log.isInfoEnabled())
-                    log.info("Skipped cache [sourceName=" + item.sourceName() +
-                        ", reason='cache configuration transformer returned null'].");
-
-                continue;
-            }
-
-            if (item.type() == CacheType.DATA_STRUCTURES &&
-                (!item.sourceName().equals(cacheCfg.getName()) || !Objects.equals(grpName, cacheCfg.getGroupName())))
-                throw new IgniteException("Data structure cache and group names must be preserved: " + item.sourceName() + ".");
-
-            if (cacheCfg.getName() == null || cacheCfg.getName().isEmpty() || !dstNames.add(cacheCfg.getName()))
-                throw new IgniteException("Invalid or duplicate transformed cache name: " + cacheCfg.getName() + ".");
-
-            sel.add(new CacheConfigurationMigrationEntity(item.sourceName(), cacheCfg, cache.sql(), item.type(),
-                cfg.createCacheIfNotExists()));
+            return;
         }
 
-        return sel;
+        dest.acceptAll(MigrationCategory.CACHE_CONFIGURATION, cacheCfgs);
+
+        for (CacheConfigurationMigrationEntity cCfg : cacheCfgs) {
+            info("Transferred cache configuration [sourceName='" + cCfg.sourceName() + "', destinationName='" +
+                cCfg.configuration().getName() + "', sql=" + cCfg.sql() + ", configuration=" + cCfg.configuration() + "].");
+        }
     }
 }
