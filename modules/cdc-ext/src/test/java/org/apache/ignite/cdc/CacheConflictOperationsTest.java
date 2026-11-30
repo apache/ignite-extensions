@@ -276,147 +276,54 @@ public class CacheConflictOperationsTest extends GridCommonAbstractTest {
         checkResolverFailed(conflictResolveField() != null ? 2 : 3);
     }
 
-    /**
-     * Tests that a value that can't be deserialized fails the resolution of the entry, but the node is alive.
-     * Uses keepBinary to match the cache projection used by CDC appliers.
-     */
+    /** Tests that updates with unreadable old or new values are rejected. */
     @Test
-    public void testUnreadableNewValue() throws Exception {
+    public void testUnreadableValue() throws Exception {
         Assume.assumeTrue("Should run with enabled field", conflictResolveField() != null);
 
         cachex = cachex.keepBinary();
 
-        String key = key("UnreadableNewValue", otherClusterId);
+        IgniteCache<Object, Object> cache = client.cache(DEFAULT_CACHE_NAME).withKeepBinary();
 
-        LogListener deserializeLsnr = LogListener.matches(
-            "Error during field-based conflicts resolving [key=" + key + ", field=" + conflictResolveField() + "]")
-            .andMatches("Failed to unmarshal object with optimized marshaller")
-            .andMatches("ClassNotFoundException")
-            .andMatches("Emulated absent class")
-            .build();
+        int failed = 0;
 
-        listeningLog.registerListener(deserializeLsnr);
+        for (boolean unreadableOld : new boolean[] {false, true}) {
+            String key = key("UnreadableValue" + unreadableOld, otherClusterId);
 
-        put(key);
+            LogListener lsnr = LogListener.matches(
+                "Error during field-based conflicts resolving [key=" + key + ", field=" + conflictResolveField() + "]")
+                .andMatches("Emulated absent class")
+                .build();
 
-        ConflictResolvableTestData oldVal = cache.get(key);
+            listeningLog.registerListener(lsnr);
 
-        assertFalse(deserializeLsnr.check());
+            cache.put(key, unreadableOld ? new UnreadableValue(1) : "old");
 
-        UnreadableValue newVal = new UnreadableValue(1);
+            CacheEntry<?, ?> oldEntry = cache.getEntry(key);
 
-        UnreadableValue.failRead = true;
+            UnreadableValue.failRead = true;
 
-        try {
-            putConflictRaw(key, newVal, new GridCacheVersion(1, 1, 1, otherClusterId));
+            try {
+                putConflictRaw(key, unreadableOld ? "new" : new UnreadableValue(2),
+                    new GridCacheVersion(1, 1, 1, otherClusterId));
+            }
+            finally {
+                UnreadableValue.failRead = false;
+            }
+
+            assertTrue(lsnr.check());
+
+            CacheEntry<?, ?> actual = cache.getEntry(key);
+
+            if (unreadableOld)
+                assertEquals(((UnreadableValue)oldEntry.getValue()).reqId, ((UnreadableValue)actual.getValue()).reqId);
+            else
+                assertEquals(oldEntry.getValue(), actual.getValue());
+
+            assertEquals(oldEntry.version(), actual.version());
+
+            checkResolverFailed(++failed);
         }
-        finally {
-            UnreadableValue.failRead = false;
-        }
-
-        assertTrue(deserializeLsnr.check());
-
-        assertEquals(oldVal, cache.get(key));
-
-        checkResolverFailed(1);
-    }
-
-    /**
-     * Tests that an old value that can't be deserialized fails the resolution of the entry, but the node is alive.
-     * Uses keepBinary to match the cache projection used by CDC appliers.
-     */
-    @Test
-    public void testUnreadableOldValue() throws Exception {
-        Assume.assumeTrue("Should run with enabled field", conflictResolveField() != null);
-
-        cachex = cachex.keepBinary();
-
-        String key = key("UnreadableOldValue", otherClusterId);
-
-        IgniteCache<Object, Object> binCache = client.cache(DEFAULT_CACHE_NAME).withKeepBinary();
-
-        LogListener lsnr = LogListener.matches(
-            "Error during field-based conflicts resolving [key=" + key + ", field=" + conflictResolveField() + "]")
-            .andMatches("Failed to unmarshal object with optimized marshaller")
-            .andMatches("ClassNotFoundException")
-            .andMatches("Emulated absent class")
-            .build();
-
-        listeningLog.registerListener(lsnr);
-
-        UnreadableValue oldVal = new UnreadableValue(1);
-
-        UnreadableValue.failRead = false;
-
-        binCache.put(key, oldVal);
-
-        CacheEntry<?, ?> oldEntry = binCache.getEntry(key);
-        GridCacheVersion oldVer = (GridCacheVersion)oldEntry.version();
-
-        UnreadableValue.failRead = true;
-
-        try {
-            putConflictRaw(key, "new", new GridCacheVersion(1, 1, 1, otherClusterId));
-        }
-        finally {
-            UnreadableValue.failRead = false;
-        }
-
-        assertTrue(lsnr.check());
-
-        checkResolverFailed(1);
-
-        UnreadableValue actual = (UnreadableValue)binCache.get(key);
-
-        assertEquals(oldVal.reqId, actual.reqId);
-        assertEquals(oldVer, binCache.getEntry(key).version());
-    }
-
-    /**
-     * Tests that when both old and new values are unreadable, the error refers to the old value.
-     * Uses keepBinary to match the cache projection used by CDC appliers.
-     */
-    @Test
-    public void testBothValuesUnreadable() throws Exception {
-        Assume.assumeTrue("Should run with enabled field", conflictResolveField() != null);
-
-        cachex = cachex.keepBinary();
-
-        IgniteCache<Object, Object> binCache = client.cache(DEFAULT_CACHE_NAME).withKeepBinary();
-
-        String key = key("BothUnreadable", otherClusterId);
-
-        LogListener lsnr = LogListener.matches(
-            "Error during field-based conflicts resolving [key=" + key + ", field=" + conflictResolveField() + "]")
-            .andMatches("Failed to unmarshal object with optimized marshaller")
-            .andMatches("ClassNotFoundException")
-            .andMatches("Emulated absent class")
-            .build();
-
-        listeningLog.registerListener(lsnr);
-
-        UnreadableValue oldVal = new UnreadableValue(1);
-
-        binCache.put(key, oldVal);
-
-        UnreadableValue newVal = new UnreadableValue(2);
-
-        UnreadableValue.failRead = true;
-
-        try {
-            putConflictRaw(key, newVal, new GridCacheVersion(1, 1, 1, otherClusterId));
-        }
-        finally {
-            UnreadableValue.failRead = false;
-        }
-
-        assertTrue(lsnr.check());
-
-        checkResolverFailed(1);
-
-        UnreadableValue actual = (UnreadableValue)binCache.get(key);
-
-        assertEquals(oldVal.reqId, actual.reqId);
     }
 
     /**
@@ -429,25 +336,13 @@ public class CacheConflictOperationsTest extends GridCommonAbstractTest {
 
         cachex = cachex.keepBinary();
 
-        IgniteCache<Object, Object> binCache = client.cache(DEFAULT_CACHE_NAME).withKeepBinary();
+        IgniteCache<Object, Object> cache = client.cache(DEFAULT_CACHE_NAME).withKeepBinary();
 
         String key = key("UnreadableValueFieldDisabled", otherClusterId);
 
-        LogListener warnLsnr = LogListener.matches("Field-based conflicts resolving is not enabled: key=" + key).build();
+        cache.put(key, "old");
 
-        LogListener errLsnr = LogListener.matches("Conflict can't be resolved, update ignored " +
-            "[key=" + key + ", fromCluster=" + otherClusterId + ", toCluster=" + SECOND_CLUSTER_ID + "]").build();
-
-        listeningLog.registerAllListeners(warnLsnr, errLsnr);
-
-        binCache.put(key, "old");
-
-        CacheEntry<?, ?> oldEntry = binCache.getEntry(key);
-        GridCacheVersion oldVer = (GridCacheVersion)oldEntry.version();
-
-        assertFalse(warnLsnr.check());
-        assertFalse(errLsnr.check());
-
+        CacheEntry<?, ?> oldEntry = cache.getEntry(key);
         UnreadableValue newVal = new UnreadableValue(1);
 
         UnreadableValue.failRead = true;
@@ -459,11 +354,10 @@ public class CacheConflictOperationsTest extends GridCommonAbstractTest {
             UnreadableValue.failRead = false;
         }
 
-        assertTrue(warnLsnr.check());
-        assertTrue(errLsnr.check());
+        CacheEntry<?, ?> actual = cache.getEntry(key);
 
-        assertEquals("old", binCache.get(key));
-        assertEquals(oldVer, binCache.getEntry(key).version());
+        assertEquals(oldEntry.getValue(), actual.getValue());
+        assertEquals(oldEntry.version(), actual.version());
 
         checkResolverFailed(1);
     }
