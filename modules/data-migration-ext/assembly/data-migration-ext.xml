@@ -34,8 +34,8 @@
             <fileMode>755</fileMode>
         </fileSet>
         <fileSet>
-            <directory>${basedir}/config</directory>
-            <outputDirectory>${project.artifactId}/config</outputDirectory>
+            <directory>${basedir}/examples</directory>
+            <outputDirectory>${project.artifactId}/examples</outputDirectory>
         </fileSet>
     </fileSets>
 </assembly>

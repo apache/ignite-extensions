@@ -26,10 +26,6 @@
 
         <!-- Cache selection -->
         <property name="cacheMigration.moveDataStructures" value="true"/>
-        <!-- <property name="cacheMigration.cacheGroupNames">
-            <list><value>my-group</value></list>
-        </property> -->
-        <!-- <property name="cacheMigration.cacheConfigurationTransformer" ref="myTransformer"/> -->
 
         <!-- Cache creation policy -->
         <property name="cacheMigration.noCacheCreate" value="false"/>
@@ -40,32 +36,27 @@
         <property name="cacheData.readThreads" value="4"/>
         <property name="cacheData.writeThreads" value="4"/>
         <property name="cacheData.queueCapacity" value="128"/>
-        <property name="cacheData.readLimitInSec" value="0"/>
-        <property name="cacheData.writeLimitInSec" value="0"/>
-        <property name="cacheData.skipExpireTime" value="false"/>
+        <property name="cacheData.readLimitInSec" value="200"/>
+        <property name="cacheData.writeLimitInSec" value="1000"/>
+        <property name="cacheData.skipExpireTime" value="true"/>
         <property name="cacheData.skipConflictVersion" value="true"/>
-        <property name="cacheData.useDataStreamer" value="false"/>
+        <property name="cacheData.useDataStreamer" value="true"/>
 
-        <!-- Additional distributed metastorage exclusions: exact keys, then key prefixes. -->
-        <!-- <property name="metastorage.filters">
+        <property name="metastorage.filters">
             <list>
                 <bean class="org.apache.ignite.util.migration.category.metastorage.MetastorageKeyFilter">
                     <constructor-arg>
-                        <list><value>secret.key</value></list>
+                        <list>
+                            <value>secret.key</value>
+                        </list>
                     </constructor-arg>
                     <constructor-arg>
-                        <list><value>secret.</value></list>
+                        <list>
+                            <value>secret.</value>
+                        </list>
                     </constructor-arg>
                 </bean>
             </list>
-        </property> -->
+        </property>
     </bean>
-
-    <!-- Example: cache configuration transformer -->
-    <!--
-    <bean id="myTransformer"
-          class="com.example.MyCacheConfigTransformer">
-        <property name="newBackups" value="1"/>
-    </bean>
-    -->
 </beans>

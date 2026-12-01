@@ -99,14 +99,21 @@ public class IgniteToIgniteMigration {
 
         List<CacheConfigurationMigrationEntity> preparedCaches = cacheTransferrer.cachesConfigurations();
 
-        if (to.origin() instanceof IgniteEx dest) {
-            boolean hasSqlSchemas = dest.context().cache().cacheDescriptors().values().stream()
-                .anyMatch(org.apache.ignite.internal.processors.cache.DynamicCacheDescriptor::sql);
+        Object destOrigin = to.origin();
+
+        if (destOrigin instanceof IgniteClient)
+            log.warning("Distributed metastorage is not transferred [reason='the destination doesn't support'].");
+        else {
+            // A custom destination can receive metastorage entries through its category handler.
+            boolean hasSqlSchemas = false;
+
+            if (destOrigin instanceof IgniteEx dest) {
+                hasSqlSchemas = dest.context().cache().cacheDescriptors().values().stream()
+                    .anyMatch(org.apache.ignite.internal.processors.cache.DynamicCacheDescriptor::sql);
+            }
 
             new MetastorageTransferrer(src, hasSqlSchemas, log, mCfg.getMetastorage()).transfer(to);
         }
-        else
-            log.warning("Distributed metastorage is not transferred [reason='the destination doesn't support'].");
 
         new CacheDataTransferrer(src, log, mCfg.getCacheData(), preparedCaches).transfer(to);
 

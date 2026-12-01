@@ -49,6 +49,7 @@
         <dependency>
             <groupId>org.apache.ignite</groupId>
             <artifactId>ignite-spring</artifactId>
+            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>org.apache.ignite</groupId>
@@ -76,7 +77,7 @@
     <build>
         <testResources>
             <testResource>
-                <directory>config</directory>
+                <directory>examples/config/migration</directory>
                 <targetPath>migration</targetPath>
             </testResource>
             <testResource>

@@ -19,6 +19,8 @@ package org.apache.ignite.util.migration;
 
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.junit.Test;
@@ -47,36 +49,60 @@ public class MigrationDestinationTest extends AbstractMigrationTest {
         });
     }
 
-    /** A custom destination delegates cache entries to the selected built-in endpoint. */
+    /** A custom destination receives the migration categories supported by each endpoint pair. */
     @Test
     public void testCustomMigrationDestination() throws Exception {
         startClusters();
 
-        src.createCache(new CacheConfiguration<Integer, String>("custom-destination")).put(1, "value");
+        CustomData val = new CustomData("value", 1, "London");
 
-        TestDestination customDest = new TestDestination(destinationEndpoint(destThick));
+        src.createCache(new CacheConfiguration<Integer, CustomData>("custom-destination")).put(1, val);
+
+        if (srcThick)
+            src.context().distributedMetastorage().write("migration.custom-destination", "metastorage-value");
+
+        TestDestination customDest = new TestDestination(destinationEndpoint(destThick), destThick);
 
         migrate(srcThick, customDest, new IgniteToIgniteMigrationConfiguration());
 
-        assertEquals(1, customDest.cacheConfigurations.get());
-        assertEquals(1, customDest.cacheEntries.get());
-        assertEquals("value", dest.cache("custom-destination").get(1));
+        assertTrue(customDest.cnt(MigrationCategory.BINARY_METADATA) > 0);
+        assertTrue(customDest.cnt(MigrationCategory.TYPE_MAPPING) > 0);
+        assertEquals(1, customDest.cnt(MigrationCategory.CACHE_CONFIGURATION));
+        assertEquals(1, customDest.cnt(MigrationCategory.CACHE_ENTRY));
+        assertEquals(srcThick, customDest.cnt(MigrationCategory.METASTORAGE_ENTRY) > 0);
+        // OTHER is a reserved fallback category and is not emitted by the built-in migration stages.
+        assertEquals(0, customDest.cnt(MigrationCategory.OTHER));
+
+        assertEquals(val, dest.cache("custom-destination").get(1));
+
+        if (srcThick && destThick)
+            assertEquals("metastorage-value", dest.context().distributedMetastorage().read("migration.custom-destination"));
+        else
+            assertNull(dest.context().distributedMetastorage().read("migration.custom-destination"));
     }
 
-    /** Wraps a built-in destination and records entries accepted by the custom implementation. */
+    /** Wraps a built-in destination and records accepted entities by category. */
     private static class TestDestination implements MigrationDestination<Object> {
         /** Wrapped destination endpoint. */
         private final MigrationDestination<?> delegate;
 
-        /** Number of cache entries accepted. */
-        private final AtomicInteger cacheEntries = new AtomicInteger();
+        /** Whether the wrapped endpoint supports distributed metastorage. */
+        private final boolean metastorageSupported;
 
-        /** Number of cache configurations accepted. */
-        private final AtomicInteger cacheConfigurations = new AtomicInteger();
+        /** Accepted migration category counts. */
+        private final Map<MigrationCategory, AtomicInteger> accepted = new ConcurrentHashMap<>();
 
         /** */
-        TestDestination(MigrationDestination<?> delegate) {
+        TestDestination(MigrationDestination<?> delegate, boolean metastorageSupported) {
             this.delegate = delegate;
+            this.metastorageSupported = metastorageSupported;
+        }
+
+        /** Returns the number of accepted entities for a category. */
+        int cnt(MigrationCategory category) {
+            AtomicInteger val = accepted.get(category);
+
+            return val == null ? 0 : val.get();
         }
 
         /** Returns the custom destination itself so cache entries flow through {@link #accept}. */
@@ -96,10 +122,10 @@ public class MigrationDestinationTest extends AbstractMigrationTest {
 
         /** {@inheritDoc} */
         @Override public <ENTITY> void accept(MigrationCategory category, ENTITY entity) {
-            if (category == MigrationCategory.CACHE_ENTRY)
-                cacheEntries.incrementAndGet();
-            else if (category == MigrationCategory.CACHE_CONFIGURATION)
-                cacheConfigurations.incrementAndGet();
+            accepted.computeIfAbsent(category, ignored -> new AtomicInteger()).incrementAndGet();
+
+            if (category == MigrationCategory.METASTORAGE_ENTRY && !metastorageSupported)
+                return;
 
             delegate.accept(category, entity);
         }
