@@ -80,6 +80,13 @@ public class CacheConflictOperationsWithCustomResolverTest extends CacheConflict
         // No-op.
     }
 
+    /** {@inheritDoc} */
+    @Test
+    @Ignore("Custom resolver always accepts the new value.")
+    @Override public void testUnreadableValueFieldDisabled() {
+        // No-op.
+    }
+
     /**
      *
      */
