@@ -13,8 +13,6 @@ To see the comprehensive list of Apache Ignite Extensions and related documentat
 
 ## Apache Ignite Extensions Publication And Versioning.
 
-For the current Spring integration development line, see the [Spring 7 migration notes](docs/spring-7-migration.md).
-
 Each Apache Ignite extension is published as a separate Maven artifact and has an independent release lifecycle. Visit the *"Extensions and Integrations"* section of an  [Apache Ignite Documentation](https://ignite.apache.org/docs/latest/) to see Maven Artifact ID and available versions for each extension, as well as the corresponding Apache Ignite and extension target compatible versions.
 
 
