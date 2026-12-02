@@ -43,6 +43,7 @@ import org.junit.runners.Parameterized;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.SpringVersion;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 
 import static org.apache.ignite.cache.CacheAtomicityMode.TRANSACTIONAL;
@@ -75,7 +76,13 @@ public class IgniteSpringTransactionsCompatibilityTest extends IgniteCompatibili
     /** */
     @Parameterized.Parameters(name = "IgniteVersion={0}, SpringVersion={1}")
     public static Iterable<Object[]> versions() {
-        return cartesianProduct(F.concat(true, VER_STR, since(VER_2_8_0)), TEST_SPRING_VERSIONS);
+        Collection<Object[]> versions = new ArrayList<>(
+            cartesianProduct(F.concat(true, VER_STR, since(VER_2_8_0)), TEST_SPRING_VERSIONS));
+
+        // Validate the current framework with the current Ignite build, not every historical release.
+        versions.add(new Object[] {VER_STR, SpringVersion.getVersion()});
+
+        return versions;
 
     }
 

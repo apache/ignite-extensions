@@ -30,6 +30,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.repository.Repository;
 
 
 
@@ -47,7 +48,7 @@ import org.springframework.context.annotation.Import;
  */
 @Configuration
 @ConditionalOnBean(Ignite.class)
-@ConditionalOnClass(IgniteRepository.class)
+@ConditionalOnClass({Repository.class, IgniteRepository.class})
 @ConditionalOnMissingBean({IgniteRepositoryFactoryBean.class, IgniteRepositoryConfigurationExtension.class})
 @Import(IgniteRepositoriesAutoConfigurationRegistrar.class)
 @AutoConfigureAfter({IgniteAutoConfiguration.class})

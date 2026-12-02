@@ -18,14 +18,19 @@
 package org.apache.ignite.spring.sessions;
 
 import java.time.Duration;
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.session.FindByIndexNameSessionRepository;
+import org.springframework.session.web.http.SessionRepositoryFilter;
 
 import static org.apache.ignite.spring.sessions.IgniteSession.SPRING_SECURITY_CONTEXT;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,6 +42,40 @@ abstract class AbstractIgniteIndexedSessionRepositoryTest {
     /** */
     @Autowired
     protected IgniteIndexedSessionRepository repo;
+
+    /** HTTP boundary shared by the embedded and thin-client configurations. */
+    @Autowired
+    private SessionRepositoryFilter<?> sessionFilter;
+
+    /** Verifies that the servlet filter persists sessions between requests and honors invalidation. */
+    @Test
+    void sessionSurvivesRequestsAndCanBeInvalidated() throws Exception {
+        MockHttpServletResponse firstRes = new MockHttpServletResponse();
+
+        sessionFilter.doFilter(new MockHttpServletRequest(), firstRes, (request, response) ->
+            ((HttpServletRequest)request).getSession().setAttribute("name", "Spring 7"));
+
+        Cookie cookie = firstRes.getCookie("SESSION");
+
+        assertThat(cookie).isNotNull();
+
+        MockHttpServletRequest secondReq = new MockHttpServletRequest();
+        secondReq.setCookies(cookie);
+
+        sessionFilter.doFilter(secondReq, new MockHttpServletResponse(), (request, response) -> {
+            HttpServletRequest httpReq = (HttpServletRequest)request;
+
+            assertThat(httpReq.getSession(false)).isNotNull();
+            assertThat(httpReq.getSession(false).getAttribute("name")).isEqualTo("Spring 7");
+            httpReq.getSession(false).invalidate();
+        });
+
+        MockHttpServletRequest thirdReq = new MockHttpServletRequest();
+        thirdReq.setCookies(cookie);
+
+        sessionFilter.doFilter(thirdReq, new MockHttpServletResponse(), (request, response) ->
+            assertThat(((HttpServletRequest)request).getSession(false)).isNull());
+    }
 
     /** */
     @Test

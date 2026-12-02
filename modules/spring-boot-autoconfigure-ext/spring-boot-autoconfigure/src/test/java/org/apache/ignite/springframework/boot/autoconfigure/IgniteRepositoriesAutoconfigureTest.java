@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.autoconfigure.AutoConfigurationPackage;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
@@ -43,6 +44,16 @@ public class IgniteRepositoriesAutoconfigureTest {
         contextRunner.withUserConfiguration(TestConfiguration.class).run((context) -> {
             assertThat(context).hasSingleBean(ObjectRepository.class);
         });
+    }
+
+    /** Repository autoconfiguration must remain optional without Spring Data. */
+    @Test
+    public void testWithoutSpringData() {
+        contextRunner.withClassLoader(new FilteredClassLoader("org.springframework.data"))
+            .withUserConfiguration(TestConfiguration.class).run(context -> {
+                assertThat(context).hasNotFailed();
+                assertThat(context).doesNotHaveBean("objectRepository");
+            });
     }
 
     /** Test configuration with @EnableIgniteRepositories */
