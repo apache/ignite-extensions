@@ -34,8 +34,8 @@
     <url>https://ignite.apache.org</url>
 
     <properties>
-        <spring.session.version>4.0.5</spring.session.version>
-        <spring.security.version>7.0.8</spring.security.version>
+        <spring.session.version>4.2.0</spring.session.version>
+        <spring.security.version>7.2.0</spring.security.version>
         <jakarta.annotation.version>3.0.0</jakarta.annotation.version>
         <assertj.version>3.20.0</assertj.version>
         <junit.jupiter.version>6.0.3</junit.jupiter.version>
