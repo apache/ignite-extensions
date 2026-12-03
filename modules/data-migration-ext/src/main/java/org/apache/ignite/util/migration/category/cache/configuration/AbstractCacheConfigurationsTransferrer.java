@@ -22,10 +22,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
-import org.apache.ignite.Ignite;
-import org.apache.ignite.IgniteException;
 import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.internal.processors.cache.CacheType;
@@ -38,7 +35,8 @@ import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
  *
  * @param <SRC> Type of the connection used to read from the source cluster.
  */
-public abstract class AbstractCacheConfigurationsTransferrer<SRC> extends AbstractCategoryTransferrer<SRC, CacheConfigurationMigrationEntity> {
+public abstract class AbstractCacheConfigurationsTransferrer<SRC>
+    extends AbstractCategoryTransferrer<SRC, CacheConfigurationMigrationEntity> {
     /** Cache configurations migration settings. */
     protected final CacheMigrationConfiguration mCfg;
 

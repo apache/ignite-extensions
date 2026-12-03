@@ -24,6 +24,7 @@ public interface MigrationDestination<T> extends MigrationOrigin<T> {
     /**
      * Accepts one transferred entity.
      *
+     * @param <ENTITY> Type of entty to transfer.
      * @param category Data category.
      * @param entity Entity to accept.
      */
@@ -32,6 +33,7 @@ public interface MigrationDestination<T> extends MigrationOrigin<T> {
     /**
      * Accepts a batch of transferred entities.
      *
+     * @param <ENTITY> Type of entty to transfer.
      * @param category Data category.
      * @param entities Entities to accept.
      */

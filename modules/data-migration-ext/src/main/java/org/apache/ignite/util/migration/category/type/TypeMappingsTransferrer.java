@@ -42,7 +42,11 @@ public class TypeMappingsTransferrer extends AbstractCategoryTransferrer<IgniteE
 
         for (int platform = 0; platform < mappings.size(); platform++) {
             for (Map.Entry<Integer, MappedName> entry : mappings.get(platform).entrySet()) {
-                TypeMappingMigrationEntity mapping = new TypeMappingMigrationEntity((byte)platform, entry.getKey(), entry.getValue().className());
+                TypeMappingMigrationEntity mapping = new TypeMappingMigrationEntity(
+                    (byte)platform,
+                    entry.getKey(),
+                    entry.getValue().className()
+                );
 
                 transferEntity(dest, mapping);
             }

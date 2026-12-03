@@ -189,7 +189,7 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
 
     /** Thick-client migration can use DataStreamer and a destination-aware cache transformer from the CLI. */
     @Test
-    public void testMIgrateWithDataStreamerAndRenamer() throws Exception {
+    public void testMigrateWithDataStreamerAndRenamer() throws Exception {
         startClusters();
 
         src.createCache(new CacheConfiguration<Integer, String>("cli")).put(1, "value");

@@ -22,8 +22,8 @@ import java.util.List;
 import org.apache.ignite.cache.query.SqlFieldsQuery;
 import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.processors.cluster.ClusterIdAndTag;
-import org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration;
 import org.apache.ignite.util.migration.AbstractMigrationTest;
+import org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration;
 import org.apache.ignite.util.migration.category.metastorage.MetastorageKeyFilter;
 import org.junit.Test;
 

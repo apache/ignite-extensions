@@ -73,12 +73,15 @@ public class IgniteToIgniteMigrationCommandLine {
         "move-data-structures", "per-node-buffer-size", "per-node-parallel-operations", "per-thread-buffer-size",
         "timeout", "auto-flush-frequency"));
 
-    /** */
+    /** @param args Application arguments. */
     public static void main(String[] args) {
         System.exit(run(args));
     }
 
-    /** */
+    /**
+     * @param args Application arguments.
+     * @return Result code.
+     */
     public static int run(String... args) {
         if (args.length == 1 && (isHelp(args[0]) || "--help".equals(args[0]))) {
             usage();
@@ -142,14 +145,14 @@ public class IgniteToIgniteMigrationCommandLine {
                     U.initWorkDir(destCfg);
 
                 IgniteConfiguration nodeCfg = srcCfg == null ? destCfg : srcCfg;
-                IgniteLogger clientLogger = srcClientCfg == null ? null : srcClientCfg.getLogger();
+                IgniteLogger clientLog = srcClientCfg == null ? null : srcClientCfg.getLogger();
 
-                if (clientLogger == null && destClientCfg != null)
-                    clientLogger = destClientCfg.getLogger();
+                if (clientLog == null && destClientCfg != null)
+                    clientLog = destClientCfg.getLogger();
 
-                IgniteLogger log = srcCfg != null || clientLogger == null && nodeCfg != null
+                IgniteLogger log = srcCfg != null || clientLog == null && nodeCfg != null
                     ? U.initLogger(nodeCfg, "data-migration")
-                    : U.initLogger(clientLogger, "data-migration", UUID.randomUUID(), U.defaultWorkDirectory());
+                    : U.initLogger(clientLog, "data-migration", UUID.randomUUID(), U.defaultWorkDirectory());
 
                 cfg.logger(log);
 

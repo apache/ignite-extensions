@@ -64,7 +64,11 @@ public abstract class AbstractCategoryTransferrer<SRC, ENTITY> {
         return category;
     }
 
-    /** Transfers data to the destination. */
+    /**
+     * Transfers data to the destination.
+     *
+     * @param dest Destination.
+     */
     public final void transfer(MigrationDestination<?> dest) {
         long start = System.nanoTime();
 

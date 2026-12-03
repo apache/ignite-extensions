@@ -19,7 +19,6 @@ package org.apache.ignite.util.migration.category.cache.configuration;
 
 import java.util.ArrayList;
 import java.util.List;
-import org.apache.ignite.Ignite;
 import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.internal.IgniteEx;
@@ -42,11 +41,17 @@ public class CacheConfigurationsTransferrer extends AbstractCacheConfigurationsT
         return sourceCaches(origin, CacheType.USER);
     }
 
-    /** Collects source cache configurations of the requested type. */
-    public static List<CacheConfigurationMigrationEntity> sourceCaches(IgniteEx origin, CacheType cacheType) {
+    /**
+     * Collects source cache configurations of the requested type.
+     *
+     * @param src Source to read.
+     * @param cacheType Cache type to include.
+     * @return Selected caches configurations entities.
+     */
+    public static List<CacheConfigurationMigrationEntity> sourceCaches(IgniteEx src, CacheType cacheType) {
         List<CacheConfigurationMigrationEntity> res = new ArrayList<>();
 
-        for (DynamicCacheDescriptor desc : origin.context().cache().cacheDescriptors().values()) {
+        for (DynamicCacheDescriptor desc : src.context().cache().cacheDescriptors().values()) {
             if (desc.cacheType() != cacheType)
                 continue;
 

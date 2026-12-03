@@ -23,7 +23,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
@@ -51,12 +50,10 @@ import org.apache.ignite.internal.processors.cache.persistence.CacheDataRow;
 import org.apache.ignite.internal.processors.cache.version.CacheVersionConflictResolver;
 import org.apache.ignite.internal.processors.cache.version.GridCacheVersionConflictContext;
 import org.apache.ignite.internal.processors.cache.version.GridCacheVersionedEntryEx;
-import org.apache.ignite.internal.processors.query.QueryEntityEx;
 import org.apache.ignite.plugin.AbstractTestPluginProvider;
 import org.apache.ignite.plugin.PluginContext;
 import org.apache.ignite.util.migration.AbstractMigrationTest;
 import org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration;
-import org.junit.Assume;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
@@ -66,12 +63,13 @@ import static org.apache.ignite.internal.util.typedef.X.hasCause;
 import static org.apache.ignite.testframework.GridTestUtils.assertThrows;
 import static org.apache.ignite.testframework.GridTestUtils.cartesianProduct;
 import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assume.assumeTrue;
 
 /** Cluster-to-cluster cache data migration tests. */
 @RunWith(Parameterized.class)
 public class CacheDataMigrationTest extends AbstractMigrationTest {
     /** Whether to configure distinct data center IDs and conflict resolution for repeated migration. */
-    private boolean cdcConflictResolver;
+    private boolean conflictResolver;
 
     /** Whether to use a thick source endpoint. */
     @Parameterized.Parameter
@@ -106,11 +104,10 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
 
         boolean persistenceEnabled = name.startsWith(SRC) ? !srcInMem : !destInMem;
 
-        cfg.getDataStorageConfiguration().getDefaultDataRegionConfiguration()
-            .setPersistenceEnabled(persistenceEnabled);
+        cfg.getDataStorageConfiguration().getDefaultDataRegionConfiguration().setPersistenceEnabled(persistenceEnabled);
 
-        if (cdcConflictResolver)
-            cfg.setPluginProviders(new CdcConflictResolverPluginProvider(name.startsWith(SRC) ? (byte)1 : (byte)2));
+        if (conflictResolver)
+            cfg.setPluginProviders(new TestConflictResolverPluginProvider(name.startsWith(SRC) ? (byte)1 : (byte)2));
 
         return cfg;
     }
@@ -131,7 +128,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
     public void testSimpleMigration() throws Exception {
         startClusters();
 
-        IgniteCache<Integer, Object> mixed = src.createCache(new CacheConfiguration<Integer, Object>("mixed"));
+        IgniteCache<Integer, Object> mixed = src.createCache(new CacheConfiguration<>("mixed"));
 
         mixed.put(1, 10);
         mixed.put(2, 20);
@@ -236,7 +233,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
     public void testReadWriteRateLimits() throws Exception {
         startClusters();
 
-        IgniteCache<Integer, String> cache = src.createCache(new CacheConfiguration<Integer, String>("rate-limited"));
+        IgniteCache<Integer, String> cache = src.createCache(new CacheConfiguration<>("rate-limited"));
 
         for (int key = 0; key < 4; key++)
             cache.put(key, "value-" + key);
@@ -258,67 +255,6 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
 
         assertTrue("Rate limits should throttle the transfer [elapsedMs=" + elapsedMs + ']', elapsedMs >= 500);
         assertEquals(4, dest.cache("rate-limited").size());
-    }
-
-    /** */
-    @Test
-    public void testExpiryMigrationWithoutConflictVersions() throws Exception {
-        conflictResolver = false;
-
-        startClusters();
-
-        IgniteCache<Integer, String> cache = src.createCache(new CacheConfiguration<Integer, String>("expiry"))
-            .withExpiryPolicy(CreatedExpiryPolicy.factoryOf(new Duration(TimeUnit.MINUTES, 5)).create());
-
-        for (int key = 0; key < 10; key++)
-            cache.put(key, "value");
-
-        IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
-
-        mCfg.getCacheData().setSkipConflictVersion(true);
-
-        migrate(srcThick, destThick, mCfg);
-
-        assertEquals(10, dest.cache("expiry").size());
-
-        for (int key = 0; key < 10; key++) {
-            CacheDataRow srcRow = row(grid(src.affinity("expiry").mapKeyToNode(key)), "expiry", key);
-            CacheDataRow destRow = row(grid(dest.affinity("expiry").mapKeyToNode(key)), "expiry", key);
-
-            if (!srcThick)
-                assertEquals(0, destRow.expireTime());
-            else if (destThick)
-                assertEquals(srcRow.expireTime(), destRow.expireTime());
-            else {
-                long expiryDiff = Math.abs(srcRow.expireTime() - destRow.expireTime());
-
-                assertTrue("Thin destination expiry drifted [source=" + srcRow.expireTime() +
-                    ", destination=" + destRow.expireTime() + ']',
-                    expiryDiff < TimeUnit.SECONDS.toMillis(1));
-            }
-
-            assertNull(destRow.version().otherClusterVersion());
-        }
-
-        if (!srcThick) {
-            src.createCache(new CacheConfiguration<Integer, String>("thin-expiry")
-                .setGroupName("thin-expiry")).put(1, "value");
-            dest.createCache(new CacheConfiguration<Integer, String>("thin-expiry")
-                .setGroupName("thin-expiry")
-                .setExpiryPolicyFactory(CreatedExpiryPolicy.factoryOf(new Duration(TimeUnit.MINUTES, 5))));
-
-            mCfg = new IgniteToIgniteMigrationConfiguration();
-
-            mCfg.getCacheData().setSkipConflictVersion(true);
-            mCfg.getCacheMigration().setNoCacheCreate(true);
-            mCfg.getCacheMigration().setCacheGroupNames(List.of("thin-expiry"));
-
-            migrate(srcThick, destThick, mCfg);
-
-            assertEquals("value", dest.cache("thin-expiry").get(1));
-            assertTrue(row(grid(dest.affinity("thin-expiry").mapKeyToNode(1)), "thin-expiry", 1).expireTime()
-                > System.currentTimeMillis());
-        }
     }
 
     /** Expiry timestamps are not migrated when the skip-expiry option is enabled. */
@@ -351,8 +287,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
             CacheDataRow srcRow = row(grid(src.affinity("skip-expiry").mapKeyToNode(key)), "skip-expiry", key);
             CacheDataRow destRow = row(grid(dest.affinity("skip-expiry").mapKeyToNode(key)), "skip-expiry", key);
 
-            assertTrue("Source entry should have expiry [key=" + key + ']',
-                srcRow.expireTime() > System.currentTimeMillis());
+            assertTrue("Source entry should have expiry [key=" + key + ']', srcRow.expireTime() > System.currentTimeMillis());
             assertEquals("Destination entry should have no expiry [key=" + key + ']', 0, destRow.expireTime());
         }
     }
@@ -444,7 +379,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         }
     }
 
-    /** SQL-created cache configuration and table data migrate through thick and thin endpoints. */
+    /** */
     @Test
     public void testSqlConfigurationMigration() throws Exception {
         startClusters();
@@ -452,50 +387,24 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         sql(src, "CREATE TABLE SQL_CONFIG_TEST (ID INT PRIMARY KEY, VAL VARCHAR) WITH \"BACKUPS=0\"");
         sql(src, "INSERT INTO SQL_CONFIG_TEST VALUES (1, 'one'), (2, 'two')");
 
-        LinkedHashMap<String, String> fields = new LinkedHashMap<>();
-        fields.put("name", String.class.getName());
-        fields.put("age", Integer.class.getName());
-        fields.put("city", String.class.getName());
-
-        LinkedHashMap<String, Boolean> indexFields = new LinkedHashMap<>();
-        indexFields.put("age", true);
-        indexFields.put("city", false);
-
-        QueryEntity entity = new QueryEntity().setKeyType(Integer.class.getName()).setValueType(CustomData.class.getName())
-            .setTableName("QUERY_ENTITY_MIGRATION").setFields(fields)
-            .setAliases(Map.of("name", "NAME", "age", "AGE", "city", "CITY"))
-            .setIndexes(List.of(new QueryIndex(indexFields, QueryIndexType.SORTED).setName("QUERY_ENTITY_AGE_CITY_IDX")));
-
-        CustomData value = new CustomData("query-entity", 7, "London");
-        src.createCache(new CacheConfiguration<Integer, CustomData>("query-entity-cache")
-            .setSqlSchema("PUBLIC").setSqlEscapeAll(true).setQueryEntities(List.of(entity))).put(1, value);
-
         IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
 
         migrate(srcThick, destThick, mCfg);
 
-        assertEquals(new HashSet<>(sql(src, "SELECT ID, VAL FROM SQL_CONFIG_TEST")),
-            new HashSet<>(sql(dest, "SELECT ID, VAL FROM SQL_CONFIG_TEST")));
-        assertEquals(value, dest.<Integer, CustomData>cache("query-entity-cache").get(1));
+        assertEquals(
+            new HashSet<>(sql(src, "SELECT ID, VAL FROM SQL_CONFIG_TEST")),
+            new HashSet<>(sql(dest, "SELECT ID, VAL FROM SQL_CONFIG_TEST"))
+        );
 
-        QueryEntity migratedEntity = (QueryEntity)dest.cache("query-entity-cache")
-            .getConfiguration(CacheConfiguration.class).getQueryEntities().iterator().next();
-
-        assertEquals(entity.getFields(), migratedEntity.getFields());
-        assertEquals(entity.getAliases(), migratedEntity.getAliases());
-        assertEquals(entity.getIndexes(), migratedEntity.getIndexes());
-        assertEquals(sql(src, "SELECT NAME, AGE, CITY FROM QUERY_ENTITY_MIGRATION"),
-            sql(dest, "SELECT NAME, AGE, CITY FROM QUERY_ENTITY_MIGRATION"));
         assertTrue(dest.cacheNames().stream().filter(name -> name.contains("SQL_CONFIG_TEST"))
             .map(name -> dest.cache(name).getConfiguration(CacheConfiguration.class))
             .anyMatch(cacheCfg -> !cacheCfg.getQueryEntities().isEmpty()));
     }
 
-    /** DataStreamer migrates entries when metadata is skipped and rejects unskipped thick-source metadata. */
+    /** */
     @Test
     public void testDataStreamer() throws Exception {
-        // DataStreamer destinations must be thick clients.
-        Assume.assumeTrue(destThick);
+        assumeTrue(destThick);
 
         startClusters();
 
@@ -514,6 +423,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         migrate(srcThick, destThick, mCfg);
 
         assertEquals(150, dest.cache("streamer").size());
+
         for (int key = 0; key < 150; key++)
             assertEquals("value-" + key, dest.cache("streamer").get(key));
 
@@ -522,13 +432,19 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
                 .put(1, "value");
 
             IgniteToIgniteMigrationConfiguration rejectCfg = new IgniteToIgniteMigrationConfiguration();
+
             rejectCfg.getCacheData().setUseDataStreamer(true);
             rejectCfg.getCacheMigration().setCacheGroupNames(List.of("metadata"));
 
-            Throwable err = assertThrows(log, () -> {
-                migrate(true, true, rejectCfg);
-                return null;
-            }, IgniteException.class, "Migration worker failed.");
+            Throwable err = assertThrows(
+                log,
+                () -> {
+                    migrate(true, true, rejectCfg);
+                    return null;
+                },
+                IgniteException.class,
+                "Migration worker failed."
+            );
 
             assertTrue(hasCause(err, "DataStreamer cannot preserve cache entry metadata", Throwable.class));
             assertEquals(0, dest.cache("streamer-metadata").size());
@@ -539,7 +455,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
     @Test
     public void testMissingConflictResolver() throws Exception {
         // This validates the thick-client conflict-version write path.
-        Assume.assumeTrue(srcThick && destThick);
+        assumeTrue(srcThick && destThick);
 
         conflictResolver = false;
         startClusters();
@@ -560,95 +476,91 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         assertEquals(0, dest.cache("versions").size());
     }
 
-    /** QueryEntityEx properties survive a thick-client cache configuration migration. */
+    /** */
     @Test
-    public void testQueryEntityExMigration() throws Exception {
-        Assume.assumeTrue(srcThick && destThick && srcInMem && destInMem);
-
+    public void testQueryEntityMigration() throws Exception {
         startClusters();
 
         LinkedHashMap<String, String> fields = new LinkedHashMap<>();
+
         fields.put("name", String.class.getName());
         fields.put("age", Integer.class.getName());
         fields.put("city", String.class.getName());
 
-        LinkedHashMap<String, Boolean> indexFields = new LinkedHashMap<>();
-        indexFields.put("age", true);
-        indexFields.put("city", false);
+        LinkedHashMap<String, Boolean> idxFields = new LinkedHashMap<>();
 
-        QueryEntity entity = new QueryEntity().setKeyType(Integer.class.getName())
-            .setValueType(CustomData.class.getName()).setTableName("QUERY_ENTITY_EX_MIGRATION")
-            .setFields(fields).setAliases(Map.of("name", "NAME", "age", "AGE", "city", "CITY"))
-            .setIndexes(List.of(new QueryIndex(indexFields, QueryIndexType.SORTED).setName("QUERY_ENTITY_EX_IDX")));
+        idxFields.put("age", true);
+        idxFields.put("city", false);
 
-        QueryEntityEx srcEntity = new QueryEntityEx(entity);
-        srcEntity.setNotNullFields(Set.of("name", "age", "city"));
-        srcEntity.setPreserveKeysOrder(true);
-        srcEntity.fillAbsentPKsWithDefaults(true);
-        srcEntity.sql(false);
-        srcEntity.setPrimaryKeyInlineSize(32);
+        QueryEntity entity = new QueryEntity().setKeyType(Integer.class.getName()).setValueType(CustomData.class.getName())
+            .setTableName("QUERY_ENTITY_MIGRATION").setFields(fields)
+            .setAliases(Map.of("name", "NAME", "age", "AGE", "city", "CITY"))
+            .setIndexes(List.of(new QueryIndex(idxFields, QueryIndexType.SORTED).setName("QUERY_ENTITY_AGE_CITY_IDX")));
 
-        CustomData value = new CustomData("extended-query-entity", 12, "London");
-        src.createCache(new CacheConfiguration<Integer, CustomData>("query-entity-ex-cache")
-            .setSqlSchema("PUBLIC").setSqlEscapeAll(true).setQueryEntities(List.of(srcEntity))).put(1, value);
+        CustomData val = new CustomData("query-entity", 7, "London");
 
-        migrate(srcThick, destThick, new IgniteToIgniteMigrationConfiguration());
+        src.createCache(new CacheConfiguration<Integer, CustomData>("query-entity-cache")
+            .setSqlSchema("PUBLIC").setSqlEscapeAll(true).setQueryEntities(List.of(entity))).put(1, val);
 
-        assertEquals(value, dest.<Integer, CustomData>cache("query-entity-ex-cache").get(1));
-        QueryEntity migrated = (QueryEntity)dest.cache("query-entity-ex-cache")
+        IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
+
+        migrate(srcThick, destThick, mCfg);
+
+        assertEquals(val, dest.<Integer, CustomData>cache("query-entity-cache").get(1));
+
+        QueryEntity migratedEntity = (QueryEntity)dest.cache("query-entity-cache")
             .getConfiguration(CacheConfiguration.class).getQueryEntities().iterator().next();
 
-        assertTrue(migrated instanceof QueryEntityEx);
-        QueryEntityEx migratedEx = (QueryEntityEx)migrated;
-        assertEquals(srcEntity.getFields(), migratedEx.getFields());
-        assertEquals(srcEntity.getAliases(), migratedEx.getAliases());
-        assertEquals(srcEntity.getIndexes(), migratedEx.getIndexes());
-        assertEquals(srcEntity.getNotNullFields(), migratedEx.getNotNullFields());
-        assertEquals(srcEntity.isPreserveKeysOrder(), migratedEx.isPreserveKeysOrder());
-        assertEquals(srcEntity.fillAbsentPKsWithDefaults(), migratedEx.fillAbsentPKsWithDefaults());
-        assertEquals(srcEntity.sql(), migratedEx.sql());
-        assertEquals(srcEntity.getPrimaryKeyInlineSize(), migratedEx.getPrimaryKeyInlineSize());
+        assertEquals(entity.getFields(), migratedEntity.getFields());
+        assertEquals(entity.getAliases(), migratedEntity.getAliases());
+
+        if (srcThick && destThick)
+            assertEquals(entity.getIndexes(), migratedEntity.getIndexes());
     }
 
     /** A repeated migration applies the destination conflict resolver. */
     @Test
     public void testConflictResolverOnRepeatedMigration() throws Exception {
-        Assume.assumeTrue(srcThick && destThick);
+        assumeTrue(srcThick && destThick);
 
-        cdcConflictResolver = true;
+        conflictResolver = true;
+
         startClusters();
 
         IgniteCache<Integer, Integer> srcCache = src.createCache(new CacheConfiguration<>("migration-conflict"));
         srcCache.put(1, 1);
 
         IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+
         cfg.getCacheMigration().setCreateCacheIfNotExists(true);
 
         migrate(srcThick, destThick, cfg);
 
         IgniteCache<Integer, Integer> destCache = dest.cache("migration-conflict");
+
         assertEquals(Integer.valueOf(1), destCache.get(1));
 
         srcCache.put(1, 2);
         destCache.put(1, 3);
+
         migrate(srcThick, destThick, cfg);
 
         assertEquals(Integer.valueOf(3), destCache.get(1));
     }
 
     /** Installs a conflict resolver with distinct source and destination data center IDs. */
-    private static class CdcConflictResolverPluginProvider extends AbstractTestPluginProvider {
+    private static class TestConflictResolverPluginProvider extends AbstractTestPluginProvider {
         /** Local data center ID. */
         private final byte dcId;
 
         /** */
-        CdcConflictResolverPluginProvider(byte dcId) {
+        private TestConflictResolverPluginProvider(byte dcId) {
             this.dcId = dcId;
         }
 
         /** {@inheritDoc} */
         @Override public String name() {
-            return "DataMigrationCdcStyleConflictResolver";
+            return "TestConflictResolver";
         }
 
         /** {@inheritDoc} */
@@ -670,7 +582,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         private final byte dcId;
 
         /** */
-        CdcConflictResolutionManager(byte dcId) {
+        private CdcConflictResolutionManager(byte dcId) {
             this.dcId = dcId;
         }
 

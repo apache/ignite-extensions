@@ -119,14 +119,8 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
 
     /** Starts source and destination clusters with the configured node count. */
     protected void startClusters() throws Exception {
-        if (isMultiJvm()) {
-            for (int i = 0; i < CLUSTER_NODES * 2; i++)
-                startGrid(i);
-        }
-        else {
-            startGridsMultiThreaded(0, CLUSTER_NODES);
-            startGridsMultiThreaded(CLUSTER_NODES, CLUSTER_NODES);
-        }
+        startGridsMultiThreaded(0, CLUSTER_NODES);
+        startGridsMultiThreaded(CLUSTER_NODES, CLUSTER_NODES);
 
         src = grid(SRC + "-0");
         dest = grid(DEST + "-0");
