@@ -18,7 +18,7 @@
 package org.apache.ignite.util.migration;
 
 /** Categories of entities transferred between migration endpoints. */
-public enum MigrationCategory {
+public enum IgniteMigrationCategory {
     /** Custom or not-yet-classified migration data. */
     OTHER(0),
 
@@ -43,7 +43,7 @@ public enum MigrationCategory {
     /**
      * @param id Stable category ID.
      */
-    MigrationCategory(int id) {
+    IgniteMigrationCategory(int id) {
         this.id = (short)id;
     }
 

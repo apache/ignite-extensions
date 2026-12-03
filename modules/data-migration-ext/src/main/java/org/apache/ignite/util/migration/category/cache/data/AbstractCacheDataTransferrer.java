@@ -61,8 +61,8 @@ import org.apache.ignite.internal.thread.IgniteThreadFactory;
 import org.apache.ignite.internal.util.BasicRateLimiter;
 import org.apache.ignite.internal.util.typedef.T3;
 import org.apache.ignite.internal.util.typedef.internal.U;
+import org.apache.ignite.util.migration.IgniteMigrationCategory;
 import org.apache.ignite.util.migration.IgniteMigrationConsumer;
-import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 import org.apache.ignite.util.migration.category.cache.configuration.CacheConfigurationMigrationEntity;
 import org.jetbrains.annotations.Nullable;
@@ -134,7 +134,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
         List<CacheConfigurationMigrationEntity> preparedCaches,
         CacheType cacheType
     ) {
-        super(src, MigrationCategory.CACHE_ENTRY, CacheMigrationEntry.class, log);
+        super(src, IgniteMigrationCategory.CACHE_ENTRY, CacheMigrationEntry.class, log);
 
         this.mCfg = mCfg;
         this.cacheNameMap = new HashMap<>(preparedCaches.size());
@@ -307,7 +307,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
         else if (origin instanceof IgniteClient client)
             writeBatchWithThinClient(client, batch);
         else
-            dest.acceptAll(MigrationCategory.CACHE_ENTRY, batch.entries);
+            dest.acceptAll(IgniteMigrationCategory.CACHE_ENTRY, batch.entries);
     }
 
     /** Acquires a single read permit. */

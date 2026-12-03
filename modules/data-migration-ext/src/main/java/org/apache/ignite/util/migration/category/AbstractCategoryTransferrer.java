@@ -19,8 +19,8 @@ package org.apache.ignite.util.migration.category;
 
 import java.util.concurrent.TimeUnit;
 import org.apache.ignite.IgniteLogger;
+import org.apache.ignite.util.migration.IgniteMigrationCategory;
 import org.apache.ignite.util.migration.IgniteMigrationConsumer;
-import org.apache.ignite.util.migration.MigrationCategory;
 
 /**
  * Migration source, category metadata, and transfer logging for category transferrers.
@@ -33,7 +33,7 @@ public abstract class AbstractCategoryTransferrer<SRC, ENTITY> {
     protected final SRC origin;
 
     /** Data category. */
-    private final MigrationCategory category;
+    private final IgniteMigrationCategory category;
 
     /** Data category class. */
     private final Class<? super ENTITY> dataCls;
@@ -49,7 +49,7 @@ public abstract class AbstractCategoryTransferrer<SRC, ENTITY> {
      */
     protected AbstractCategoryTransferrer(
         SRC src,
-        MigrationCategory category,
+        IgniteMigrationCategory category,
         Class<? super ENTITY> dataCls,
         IgniteLogger log
     ) {
@@ -60,7 +60,7 @@ public abstract class AbstractCategoryTransferrer<SRC, ENTITY> {
     }
 
     /** @return Data category. */
-    public final MigrationCategory category() {
+    public final IgniteMigrationCategory category() {
         return category;
     }
 

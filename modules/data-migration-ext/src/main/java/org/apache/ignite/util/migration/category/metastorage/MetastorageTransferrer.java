@@ -26,8 +26,8 @@ import org.apache.ignite.IgniteException;
 import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.util.typedef.T2;
+import org.apache.ignite.util.migration.IgniteMigrationCategory;
 import org.apache.ignite.util.migration.IgniteMigrationConsumer;
-import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 
 /** Transfers distributed metastorage entries. */
@@ -59,7 +59,7 @@ public class MetastorageTransferrer extends AbstractCategoryTransferrer<IgniteEx
         IgniteLogger log,
         MetastorageMigrationConfiguration mCfg
     ) {
-        super(from, MigrationCategory.METASTORAGE_ENTRY, Map.Entry.class, log);
+        super(from, IgniteMigrationCategory.METASTORAGE_ENTRY, Map.Entry.class, log);
 
         this.hasSqlSchemas = hasSqlSchemas;
         this.mCfg = mCfg;

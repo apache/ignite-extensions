@@ -94,16 +94,16 @@ public class IgniteToIgniteMigration {
     private static void runThickSrckPipeline(IgniteMigrationConsumer<?> to, IgniteEx src, IgniteToIgniteMigrationConfiguration mCfg) {
         IgniteLogger log = mCfg.logger();
 
-        if (!mCfg.noBinaryMetadataCreate() && supports(to, MigrationCategory.BINARY_METADATA, log))
+        if (!mCfg.noBinaryMetadataCreate() && supports(to, IgniteMigrationCategory.BINARY_METADATA, log))
             new BinaryMetadataTransferrer(src, log).transfer(to);
 
-        if (!mCfg.noMappingsCreate() && supports(to, MigrationCategory.TYPE_MAPPING, log))
+        if (!mCfg.noMappingsCreate() && supports(to, IgniteMigrationCategory.TYPE_MAPPING, log))
             new TypeMappingsTransferrer(src, log).transfer(to);
 
         CacheConfigurationsTransferrer cacheCftTransferrer = new CacheConfigurationsTransferrer(src, mCfg.getCacheMigration(), log);
 
-        boolean cacheCfgSupported = supports(to, MigrationCategory.CACHE_CONFIGURATION, log);
-        boolean cacheEntrySupported = supports(to, MigrationCategory.CACHE_ENTRY, log);
+        boolean cacheCfgSupported = supports(to, IgniteMigrationCategory.CACHE_CONFIGURATION, log);
+        boolean cacheEntrySupported = supports(to, IgniteMigrationCategory.CACHE_ENTRY, log);
 
         if (cacheCfgSupported)
             cacheCftTransferrer.transfer(to);
@@ -112,7 +112,7 @@ public class IgniteToIgniteMigration {
 
         List<CacheConfigurationMigrationEntity> preparedCaches = cacheCftTransferrer.cachesConfigurations();
 
-        if (supports(to, MigrationCategory.METASTORAGE_ENTRY, log)) {
+        if (supports(to, IgniteMigrationCategory.METASTORAGE_ENTRY, log)) {
             // A custom destination can receive metastorage entries through its category handler.
             boolean hasSqlSchemas = false;
 
@@ -153,8 +153,8 @@ public class IgniteToIgniteMigration {
 
         Set<Integer> transferredTypeIds = Collections.emptySet();
 
-        boolean skipBinaryMeta = mCfg.noBinaryMetadataCreate() || !supports(to, MigrationCategory.BINARY_METADATA, log);
-        boolean skipTypeMappings = mCfg.noMappingsCreate() || !supports(to, MigrationCategory.TYPE_MAPPING, log);
+        boolean skipBinaryMeta = mCfg.noBinaryMetadataCreate() || !supports(to, IgniteMigrationCategory.BINARY_METADATA, log);
+        boolean skipTypeMappings = mCfg.noMappingsCreate() || !supports(to, IgniteMigrationCategory.TYPE_MAPPING, log);
 
         if (!skipBinaryMeta) {
             ThinClientBinaryMetadataTransferrer binaryTransferrer = new ThinClientBinaryMetadataTransferrer(src, log);
@@ -167,8 +167,8 @@ public class IgniteToIgniteMigration {
         if (!skipTypeMappings)
             new ThinClientTypeMappingsTransferrer(src, log).transfer(to);
 
-        boolean cacheCfgSupported = supports(to, MigrationCategory.CACHE_CONFIGURATION, log);
-        boolean cacheEntrySupported = supports(to, MigrationCategory.CACHE_ENTRY, log);
+        boolean cacheCfgSupported = supports(to, IgniteMigrationCategory.CACHE_CONFIGURATION, log);
+        boolean cacheEntrySupported = supports(to, IgniteMigrationCategory.CACHE_ENTRY, log);
 
         if (cacheCfgSupported)
             cacheTransferrer.transfer(to);
@@ -184,7 +184,7 @@ public class IgniteToIgniteMigration {
     }
 
     /** Checks destination support and reports categories that will not be transferred. */
-    private static boolean supports(IgniteMigrationConsumer<?> dest, MigrationCategory category, IgniteLogger log) {
+    private static boolean supports(IgniteMigrationConsumer<?> dest, IgniteMigrationCategory category, IgniteLogger log) {
         if (dest.supports(category))
             return true;
 

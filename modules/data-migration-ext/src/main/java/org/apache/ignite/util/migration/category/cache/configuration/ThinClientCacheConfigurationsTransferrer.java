@@ -31,7 +31,7 @@ import org.apache.ignite.client.IgniteClient;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.internal.processors.cache.CacheType;
 
-/** Transfers cache configurations rцшер a thin-client source. */
+/** Transfers cache configurations with a thin-client source. */
 public class ThinClientCacheConfigurationsTransferrer extends AbstractCacheConfigurationsTransferrer<IgniteClient> {
     /**
      * @param src Connected thin client.

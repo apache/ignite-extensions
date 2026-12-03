@@ -41,8 +41,8 @@ import org.apache.ignite.client.IgniteClient;
 import org.apache.ignite.internal.binary.BinaryObjectEx;
 import org.apache.ignite.internal.binary.BinaryTypeImpl;
 import org.apache.ignite.internal.processors.cache.CacheType;
+import org.apache.ignite.util.migration.IgniteMigrationCategory;
 import org.apache.ignite.util.migration.IgniteMigrationConsumer;
-import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.category.cache.configuration.CacheConfigurationMigrationEntity;
 import org.apache.ignite.util.migration.category.type.TypeMappingMigrationEntity;
 
@@ -227,7 +227,7 @@ public class ThinClientCacheDataTransferrer extends AbstractCacheDataTransferrer
                 return;
 
             if (!skipBinaryMeta) {
-                dest.accept(MigrationCategory.BINARY_METADATA, type.metadata());
+                dest.accept(IgniteMigrationCategory.BINARY_METADATA, type.metadata());
 
                 info("Transferred binary metadata [name='" + type.metadata().typeName() + "', typeId=" + typeId +
                     ", destination=" + dest.origin().getClass().getSimpleName() + "].");
@@ -265,7 +265,7 @@ public class ThinClientCacheDataTransferrer extends AbstractCacheDataTransferrer
             return;
         }
 
-        dest.accept(MigrationCategory.TYPE_MAPPING, mapping);
+        dest.accept(IgniteMigrationCategory.TYPE_MAPPING, mapping);
 
         info("Transferred type mapping [name='" + mapping.typeName() + "', typeId=" + mapping.typeId() +
             ", platformId=" + mapping.platformId() + ", destination=" +

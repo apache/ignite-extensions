@@ -27,8 +27,8 @@ import org.apache.ignite.cache.CacheExistsException;
 import org.apache.ignite.configuration.IgniteConfiguration;
 import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.binary.BinaryMetadata;
+import org.apache.ignite.util.migration.IgniteMigrationCategory;
 import org.apache.ignite.util.migration.IgniteMigrationConsumer;
-import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.category.cache.configuration.CacheConfigurationMigrationEntity;
 import org.apache.ignite.util.migration.category.type.TypeMappingMigrationEntity;
 
@@ -60,7 +60,7 @@ public class ThickClientIgniteMigrationEndpoint implements IgniteMigrationConsum
     }
 
     /** {@inheritDoc} */
-    @Override public void accept(MigrationCategory category, Object entity) {
+    @Override public void accept(IgniteMigrationCategory category, Object entity) {
         if (ig == null)
             throw new IgniteException("Migration destination is not connected.");
 

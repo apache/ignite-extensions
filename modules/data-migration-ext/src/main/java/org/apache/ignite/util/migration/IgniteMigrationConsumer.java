@@ -28,7 +28,7 @@ public interface IgniteMigrationConsumer<T> extends IgniteMigrationOrigin<T> {
      * @param category Data category.
      * @param entity Entity to accept.
      */
-    <ENTITY> void accept(MigrationCategory category, ENTITY entity);
+    <ENTITY> void accept(IgniteMigrationCategory category, ENTITY entity);
 
     /**
      * Accepts a batch of transferred entities.
@@ -37,7 +37,7 @@ public interface IgniteMigrationConsumer<T> extends IgniteMigrationOrigin<T> {
      * @param category Data category.
      * @param entities Entities to accept.
      */
-    default <ENTITY> void acceptAll(MigrationCategory category, List<ENTITY> entities) {
+    default <ENTITY> void acceptAll(IgniteMigrationCategory category, List<ENTITY> entities) {
         for (Object entity : entities)
             accept(category, entity);
     }
@@ -48,7 +48,7 @@ public interface IgniteMigrationConsumer<T> extends IgniteMigrationOrigin<T> {
      * @param category Data category.
      * @return {@code true} if the category is supported.
      */
-    default boolean supports(MigrationCategory category) {
+    default boolean supports(IgniteMigrationCategory category) {
         return true;
     }
 }

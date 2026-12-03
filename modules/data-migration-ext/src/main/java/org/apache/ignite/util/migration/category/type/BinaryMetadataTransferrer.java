@@ -28,8 +28,8 @@ import org.apache.ignite.internal.binary.BinaryContext;
 import org.apache.ignite.internal.binary.BinaryMetadata;
 import org.apache.ignite.lang.IgniteRunnable;
 import org.apache.ignite.resources.IgniteInstanceResource;
+import org.apache.ignite.util.migration.IgniteMigrationCategory;
 import org.apache.ignite.util.migration.IgniteMigrationConsumer;
-import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 
 /** Provides binary metadata migration by an {@link Ignite} client node. */
@@ -39,7 +39,7 @@ public class BinaryMetadataTransferrer extends AbstractCategoryTransferrer<Ignit
      * @param log Logger.
      */
     public BinaryMetadataTransferrer(IgniteEx from, IgniteLogger log) {
-        super(from, MigrationCategory.BINARY_METADATA, BinaryMetadata.class, log);
+        super(from, IgniteMigrationCategory.BINARY_METADATA, BinaryMetadata.class, log);
     }
 
     /** {@inheritDoc} */

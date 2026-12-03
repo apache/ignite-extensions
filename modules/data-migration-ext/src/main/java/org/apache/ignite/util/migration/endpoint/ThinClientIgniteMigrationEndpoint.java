@@ -26,8 +26,8 @@ import org.apache.ignite.client.IgniteClient;
 import org.apache.ignite.configuration.ClientConfiguration;
 import org.apache.ignite.internal.binary.BinaryMetadata;
 import org.apache.ignite.internal.client.thin.ClientBinary;
+import org.apache.ignite.util.migration.IgniteMigrationCategory;
 import org.apache.ignite.util.migration.IgniteMigrationConsumer;
-import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.category.cache.configuration.CacheConfigurationMigrationEntity;
 import org.apache.ignite.util.migration.category.cache.configuration.ThinClientCacheConfigurationsTransferrer;
 import org.apache.ignite.util.migration.category.type.TypeMappingMigrationEntity;
@@ -64,7 +64,7 @@ public class ThinClientIgniteMigrationEndpoint implements IgniteMigrationConsume
     }
 
     /** {@inheritDoc} */
-    @Override public void accept(MigrationCategory category, Object entity) {
+    @Override public void accept(IgniteMigrationCategory category, Object entity) {
         if (client == null)
             throw new IgniteException("Migration destination is not connected.");
 
@@ -157,8 +157,8 @@ public class ThinClientIgniteMigrationEndpoint implements IgniteMigrationConsume
     }
 
     /** {@inheritDoc} */
-    @Override public boolean supports(MigrationCategory category) {
-        if (category == MigrationCategory.METASTORAGE_ENTRY)
+    @Override public boolean supports(IgniteMigrationCategory category) {
+        if (category == IgniteMigrationCategory.METASTORAGE_ENTRY)
             return false;
 
         return IgniteMigrationConsumer.super.supports(category);

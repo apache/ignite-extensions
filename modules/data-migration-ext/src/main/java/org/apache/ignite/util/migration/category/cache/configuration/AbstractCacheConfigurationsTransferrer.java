@@ -26,8 +26,8 @@ import java.util.Set;
 import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.internal.processors.cache.CacheType;
+import org.apache.ignite.util.migration.IgniteMigrationCategory;
 import org.apache.ignite.util.migration.IgniteMigrationConsumer;
-import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 
 /**
@@ -57,7 +57,7 @@ public abstract class AbstractCacheConfigurationsTransferrer<SRC>
         boolean userCache,
         IgniteLogger log
     ) {
-        super(src, MigrationCategory.CACHE_CONFIGURATION, CacheConfigurationMigrationEntity.class, log);
+        super(src, IgniteMigrationCategory.CACHE_CONFIGURATION, CacheConfigurationMigrationEntity.class, log);
 
         this.mCfg = mCfg;
         this.userCache = userCache;
@@ -121,7 +121,7 @@ public abstract class AbstractCacheConfigurationsTransferrer<SRC>
             return;
         }
 
-        dest.acceptAll(MigrationCategory.CACHE_CONFIGURATION, cacheCfgs);
+        dest.acceptAll(IgniteMigrationCategory.CACHE_CONFIGURATION, cacheCfgs);
 
         for (CacheConfigurationMigrationEntity cCfg : cacheCfgs) {
             info("Transferred cache configuration [sourceName='" + cCfg.sourceName() + "', destinationName='" +

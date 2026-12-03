@@ -329,7 +329,7 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         }
 
         /** {@inheritDoc} */
-        @Override public <ENTITY> void accept(MigrationCategory category, ENTITY entity) {
+        @Override public <ENTITY> void accept(IgniteMigrationCategory category, ENTITY entity) {
             delegate.accept(category, entity);
         }
     }

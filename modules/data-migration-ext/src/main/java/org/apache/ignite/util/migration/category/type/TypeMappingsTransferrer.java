@@ -22,8 +22,8 @@ import java.util.Map;
 import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.processors.marshaller.MappedName;
+import org.apache.ignite.util.migration.IgniteMigrationCategory;
 import org.apache.ignite.util.migration.IgniteMigrationConsumer;
-import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 
 /** Provides type mappings from a connected source. */
@@ -33,7 +33,7 @@ public class TypeMappingsTransferrer extends AbstractCategoryTransferrer<IgniteE
      * @param log Logger.
      */
     public TypeMappingsTransferrer(IgniteEx from, IgniteLogger log) {
-        super(from, MigrationCategory.TYPE_MAPPING, TypeMappingMigrationEntity.class, log);
+        super(from, IgniteMigrationCategory.TYPE_MAPPING, TypeMappingMigrationEntity.class, log);
     }
 
     /** {@inheritDoc} */

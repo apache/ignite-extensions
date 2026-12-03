@@ -25,8 +25,8 @@ import org.apache.ignite.binary.BinaryType;
 import org.apache.ignite.client.IgniteClient;
 import org.apache.ignite.internal.binary.BinaryMetadata;
 import org.apache.ignite.internal.client.thin.ClientBinary;
+import org.apache.ignite.util.migration.IgniteMigrationCategory;
 import org.apache.ignite.util.migration.IgniteMigrationConsumer;
-import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 
 /** Transfers binary metadata with a thin-client source. */
@@ -39,7 +39,7 @@ public class ThinClientBinaryMetadataTransferrer extends AbstractCategoryTransfe
      * @param log Logger.
      */
     public ThinClientBinaryMetadataTransferrer(IgniteClient from, IgniteLogger log) {
-        super(from, MigrationCategory.BINARY_METADATA, BinaryMetadata.class, log);
+        super(from, IgniteMigrationCategory.BINARY_METADATA, BinaryMetadata.class, log);
     }
 
     /** @return Binary type IDs accepted at the destination by this transfer. */

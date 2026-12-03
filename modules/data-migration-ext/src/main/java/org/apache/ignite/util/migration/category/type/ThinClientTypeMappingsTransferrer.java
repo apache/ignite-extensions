@@ -22,8 +22,8 @@ import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.binary.BinaryType;
 import org.apache.ignite.client.IgniteClient;
 import org.apache.ignite.internal.client.thin.ClientBinary;
+import org.apache.ignite.util.migration.IgniteMigrationCategory;
 import org.apache.ignite.util.migration.IgniteMigrationConsumer;
-import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 
 import static org.apache.ignite.internal.MarshallerPlatformIds.JAVA_ID;
@@ -35,7 +35,7 @@ public class ThinClientTypeMappingsTransferrer extends AbstractCategoryTransferr
      * @param log Logger.
      */
     public ThinClientTypeMappingsTransferrer(IgniteClient from, IgniteLogger log) {
-        super(from, MigrationCategory.TYPE_MAPPING, TypeMappingMigrationEntity.class, log);
+        super(from, IgniteMigrationCategory.TYPE_MAPPING, TypeMappingMigrationEntity.class, log);
     }
 
     /** {@inheritDoc} */

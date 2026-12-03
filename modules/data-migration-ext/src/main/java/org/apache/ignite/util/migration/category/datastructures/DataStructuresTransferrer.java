@@ -26,8 +26,8 @@ import org.apache.ignite.internal.processors.cache.GridCacheContext;
 import org.apache.ignite.internal.processors.datastructures.GridCacheCountDownLatchValue;
 import org.apache.ignite.internal.processors.datastructures.GridCacheLockState;
 import org.apache.ignite.internal.processors.datastructures.GridCacheSemaphoreState;
+import org.apache.ignite.util.migration.IgniteMigrationCategory;
 import org.apache.ignite.util.migration.IgniteMigrationConsumer;
-import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 import org.apache.ignite.util.migration.category.cache.configuration.CacheConfigurationMigrationEntity;
 import org.apache.ignite.util.migration.category.cache.configuration.CacheConfigurationsTransferrer;
@@ -52,7 +52,7 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
      * @param mCfg Cache data transfer settings.
      */
     public DataStructuresTransferrer(IgniteEx src, IgniteLogger log, CacheDataMigrationConfiguration mCfg) {
-        super(src, MigrationCategory.CACHE_ENTRY, CacheMigrationEntry.class, log);
+        super(src, IgniteMigrationCategory.CACHE_ENTRY, CacheMigrationEntry.class, log);
 
         this.src = src;
         this.log = log;
@@ -72,7 +72,7 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
                 true
             );
 
-            dest.accept(MigrationCategory.CACHE_CONFIGURATION, entity);
+            dest.accept(IgniteMigrationCategory.CACHE_CONFIGURATION, entity);
         }
 
         new DataTransferrer(src, log, mCfg, caches).transfer(dest);
