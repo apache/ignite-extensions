@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Licensed to the Apache Software Foundation (ASF) under one or more
+  contributor license agreements.  See the NOTICE file distributed with
+  this work for additional information regarding copyright ownership.
+  The ASF licenses this file to You under the Apache License, Version 2.0
+  (the "License"); you may not use this file except in compliance with
+  the License.  You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+<beans xmlns="http://www.springframework.org/schema/beans"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:schemaLocation="http://www.springframework.org/schema/beans https://www.springframework.org/schema/beans/spring-beans.xsd">
+
+    <bean id="migration.cfg" class="org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration">
+        <!-- Shared settings -->
+        <property name="noBinaryMetadataCreate" value="false"/>
+        <property name="noMappingsCreate" value="false"/>
+
+        <!-- Cache selection -->
+        <property name="cacheMigration.moveDataStructures" value="true"/>
+
+        <!-- Cache creation policy -->
+        <property name="cacheMigration.noCacheCreate" value="false"/>
+        <property name="cacheMigration.createCacheIfNotExists" value="true"/>
+
+        <!-- Data transfer -->
+        <property name="cacheData.batchSize" value="256"/>
+        <property name="cacheData.readThreads" value="4"/>
+        <property name="cacheData.writeThreads" value="4"/>
+        <property name="cacheData.queueCapacity" value="128"/>
+        <property name="cacheData.readLimitInSec" value="200"/>
+        <property name="cacheData.writeLimitInSec" value="1000"/>
+        <property name="cacheData.skipExpireTime" value="true"/>
+        <property name="cacheData.skipConflictVersion" value="true"/>
+        <property name="cacheData.useDataStreamer" value="true"/>
+
+        <property name="metastorage.filters">
+            <list>
+                <bean class="org.apache.ignite.util.migration.category.metastorage.MetastorageKeyFilter">
+                    <constructor-arg>
+                        <list>
+                            <value>secret.key</value>
+                        </list>
+                    </constructor-arg>
+                    <constructor-arg>
+                        <list>
+                            <value>secret.</value>
+                        </list>
+                    </constructor-arg>
+                </bean>
+            </list>
+        </property>
+    </bean>
+</beans>
