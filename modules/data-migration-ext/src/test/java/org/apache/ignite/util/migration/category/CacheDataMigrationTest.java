@@ -117,11 +117,6 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         return cfg;
     }
 
-    /** {@inheritDoc} */
-    @Override protected boolean remotePersistenceEnabled(String cluster) {
-        return cluster.equals(SRC) ? !srcInMem : !destInMem;
-    }
-
     /** Activates persistent clusters before migration endpoint connections open. */
     @Override protected void startClusters() throws Exception {
         super.startClusters();

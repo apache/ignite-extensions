@@ -17,20 +17,15 @@
 
 package org.apache.ignite.util.migration;
 
-import java.io.OutputStream;
+import java.io.IOException;
 import java.lang.management.ManagementFactory;
-import java.lang.reflect.Constructor;
 import java.net.Socket;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
-import java.util.Properties;
-import java.util.concurrent.CountDownLatch;
 import java.util.function.Supplier;
 import org.apache.ignite.Ignition;
 import org.apache.ignite.configuration.ClientConfiguration;
@@ -52,11 +47,11 @@ import org.apache.ignite.plugin.AbstractTestPluginProvider;
 import org.apache.ignite.plugin.PluginConfiguration;
 import org.apache.ignite.plugin.PluginContext;
 import org.apache.ignite.plugin.PluginProvider;
-import org.apache.ignite.spi.checkpoint.sharedfs.SharedFsCheckpointSpi;
 import org.apache.ignite.spi.discovery.tcp.TcpDiscoverySpi;
 import org.apache.ignite.spi.discovery.tcp.ipfinder.vm.TcpDiscoveryVmIpFinder;
 import org.apache.ignite.testframework.GridTestUtils;
 import org.apache.ignite.testframework.junits.common.GridCommonAbstractTest;
+import org.apache.ignite.testframework.junits.multijvm.IgniteNodeRunner;
 import org.apache.ignite.util.migration.endpoint.ThickClientIgniteMigrationEndpoint;
 import org.apache.ignite.util.migration.endpoint.ThinClientIgniteMigrationEndpoint;
 import org.jetbrains.annotations.Nullable;
@@ -83,14 +78,8 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
     /** Thin-client port of the first remote destination server. */
     private static final int DEST_CLIENT_PORT = 10900;
 
-    /** Isolated work directories for the two cluster processes. */
-    private Path clusterWorkDir;
-
-    /** Remote cluster processes. */
-    private final List<GridJavaProcess> clusterProcesses = new ArrayList<>();
-
-    /** Temporary cluster descriptors shared with the remote JVMs. */
-    private final List<Path> clusterConfigFiles = new ArrayList<>();
+    /** Processes hosting individual server nodes. */
+    private final List<GridJavaProcess> serverProcesses = new ArrayList<>();
 
     /** Number of nodes in each test cluster. */
     protected static final int CLUSTER_NODES = 2;
@@ -106,16 +95,6 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
 
     /** Optional plugin provider. */
     protected @Nullable Supplier<PluginProvider<PluginConfiguration>> pluginProvider = DefaultTestPluginProvider::new;
-
-    /** Returns the test plugin provider class used by server processes in multi-JVM tests. */
-    protected String remotePluginProviderClass() {
-        return pluginProvider == null ? "" : pluginProvider.get().getClass().getName();
-    }
-
-    /** @return Whether a server process uses persistent storage. */
-    protected boolean remotePersistenceEnabled(String cluster) {
-        return false;
-    }
 
     /** Keeps migration integration scenarios within a short timeout. */
     @Override protected long getTestTimeout() {
@@ -133,18 +112,21 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
 
         int port = name.startsWith(DEST) ? DEST_PORT : SRC_PORT;
 
-        cfg.setDiscoverySpi(new TcpDiscoverySpi().setLocalPort(port).setLocalPortRange(10)
+        boolean serverNode = name.equals(SRC + "-0") || name.equals(SRC + "-1") ||
+            name.equals(DEST + "-0") || name.equals(DEST + "-1");
+
+        int nodeIdx = name.endsWith("-1") ? 1 : 0;
+
+        cfg.setDiscoverySpi(new TcpDiscoverySpi().setLocalPort(serverNode ? port + nodeIdx : port)
+            .setLocalPortRange(serverNode ? 0 : 10)
             .setIpFinder(new TcpDiscoveryVmIpFinder().setAddresses(Collections.singleton(LOOPBACK_HOST + ':' + port))));
 
         cfg.setPeerClassLoadingEnabled(true);
 
-        if (isMultiJvm() && (name.equals(SRC + "-0") || name.equals(SRC + "-1") ||
-            name.equals(DEST + "-0") || name.equals(DEST + "-1"))) {
-            int idx = name.endsWith("-0") ? 0 : 1;
-
+        if (isMultiJvm() && serverNode) {
             int clientPort = name.startsWith(DEST) ? DEST_CLIENT_PORT : SRC_CLIENT_PORT;
 
-            cfg.setClientConnectorConfiguration(new ClientConnectorConfiguration().setPort(clientPort + idx).setPortRange(0));
+            cfg.setClientConnectorConfiguration(new ClientConnectorConfiguration().setPort(clientPort + nodeIdx).setPortRange(0));
         }
 
         cfg.setIncludeEventTypes(EVT_CACHE_QUERY_OBJECT_READ);
@@ -168,52 +150,38 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
     /** {@inheritDoc} */
     @Override protected void afterTest() throws Exception {
         try {
-            if (isMultiJvm()) {
-                if (src != null)
-                    src.close();
+            if (src != null)
+                src.close();
 
-                if (dest != null)
-                    dest.close();
-            }
+            if (dest != null)
+                dest.close();
+
+            for (GridJavaProcess proc : serverProcesses)
+                proc.kill();
+
+            serverProcesses.clear();
+
+            stopAllGrids();
         }
         finally {
-            try {
-                if (isMultiJvm()) {
-                    for (GridJavaProcess proc : clusterProcesses)
-                        proc.kill();
+            cleanPersistenceDir();
 
-                    clusterProcesses.clear();
-
-                    for (Path cfgFile : clusterConfigFiles)
-                        Files.deleteIfExists(cfgFile);
-
-                    clusterConfigFiles.clear();
-
-                    if (clusterWorkDir != null)
-                        U.delete(clusterWorkDir.toFile());
-                }
-            }
-            finally {
-                stopAllGrids();
-
-                cleanPersistenceDir();
-
-                super.afterTest();
-            }
+            super.afterTest();
         }
     }
 
     /** Starts source and destination clusters with the configured node count. */
     protected void startClusters() throws Exception {
         if (isMultiJvm()) {
-            clusterWorkDir = Files.createTempDirectory("ignite-migration-clusters-");
-
-            startClusterProcess(SRC, SRC_CLIENT_PORT);
-            startClusterProcess(DEST, DEST_CLIENT_PORT);
+            startServerProcess(SRC + "-0");
+            startServerProcess(SRC + "-1");
 
             IgniteConfiguration srcCfg = getConfiguration(SRC + "-control").setClientMode(true);
             srcCfg.setIgniteInstanceName(SRC + "-control");
             src = (IgniteEx)Ignition.start(srcCfg);
+
+            startServerProcess(DEST + "-0");
+            startServerProcess(DEST + "-1");
 
             IgniteConfiguration destCfg = getConfiguration(DEST + "-control").setClientMode(true);
             destCfg.setIgniteInstanceName(DEST + "-control");
@@ -229,10 +197,9 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
             Collection<String> destJvms = dest.compute(dest.cluster().forServers()).broadcast(
                 (IgniteCallable<String>)() -> ManagementFactory.getRuntimeMXBean().getName());
 
-            assertEquals(1, new HashSet<>(srcJvms).size());
-            assertEquals(1, new HashSet<>(destJvms).size());
-
-            assertFalse(srcJvms.iterator().next().equals(destJvms.iterator().next()));
+            assertEquals(CLUSTER_NODES, new HashSet<>(srcJvms).size());
+            assertEquals(CLUSTER_NODES, new HashSet<>(destJvms).size());
+            assertTrue(Collections.disjoint(srcJvms, destJvms));
             assertFalse(srcJvms.contains(ManagementFactory.getRuntimeMXBean().getName()));
 
             assertFalse(destJvms.contains(ManagementFactory.getRuntimeMXBean().getName()));
@@ -254,37 +221,19 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
             .anyMatch(destNode -> destNode.id().equals(srcNode.id()))));
     }
 
-    /** Starts both servers of one cluster in a single separate JVM. */
-    private void startClusterProcess(String cluster, int clientPort) throws Exception {
-        Path workDir = Files.createDirectory(clusterWorkDir.resolve(cluster));
-
-        Properties descriptor = new Properties();
-
-        descriptor.setProperty("cluster", cluster);
-        descriptor.setProperty("discoveryPort", Integer.toString(cluster.equals(DEST) ? DEST_PORT : SRC_PORT));
-        descriptor.setProperty("clientPort", Integer.toString(clientPort));
-        descriptor.setProperty("workDir", workDir.toString());
-        descriptor.setProperty("persistenceEnabled", Boolean.toString(remotePersistenceEnabled(cluster)));
-        descriptor.setProperty("pluginProviderClass", remotePluginProviderClass());
-
-        Path file = Files.createTempFile("ignite-migration-" + cluster + "-", ".properties");
-
-        clusterConfigFiles.add(file);
-
-        try (OutputStream out = Files.newOutputStream(file)) {
-            descriptor.store(out, "Migration test cluster process settings");
-        }
-
-        String arg = file.getFileName().toString();
-
+    /** Starts one Ignite server in a dedicated JVM using the test framework's standard node runner. */
+    private void startServerProcess(String name) throws Exception {
+        IgniteConfiguration cfg = getConfiguration(name);
+        int clientPort = (name.startsWith(DEST) ? DEST_CLIENT_PORT : SRC_CLIENT_PORT) + (name.endsWith("-1") ? 1 : 0);
+        String cfgFile = IgniteNodeRunner.storeToFile(cfg, false);
         List<String> jvmArgs = new ArrayList<>(U.jvmArgs());
 
         jvmArgs.add("-cp");
         jvmArgs.add(System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")));
 
         GridJavaProcess proc = GridJavaProcess.exec(
-            MigrationClusterProcess.class.getName(),
-            arg,
+            IgniteNodeRunner.class.getName(),
+            cfgFile,
             log,
             log::info,
             null,
@@ -293,20 +242,16 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
             null
         );
 
-        clusterProcesses.add(proc);
+        serverProcesses.add(proc);
 
-        for (int i = 0; i < CLUSTER_NODES; i++) {
-            int port = clientPort + i;
-
-            assertTrue("Cluster server did not start [cluster=" + cluster + ", port=" + port + ']', GridTestUtils.waitForCondition(() -> {
-                try (Socket ignored = new Socket(LOOPBACK_HOST, port)) {
-                    return true;
-                }
-                catch (java.io.IOException ignored) {
-                    return false;
-                }
-            }, 30_000));
-        }
+        assertTrue("Server did not start [name=" + name + ", port=" + clientPort + ']', GridTestUtils.waitForCondition(() -> {
+            try (Socket ignored = new Socket(LOOPBACK_HOST, clientPort)) {
+                return true;
+            }
+            catch (IOException ignored) {
+                return false;
+            }
+        }, 30_000));
     }
 
     /** Source endpoint targeting the source cluster. */
@@ -424,58 +369,4 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
         }
     }
 
-    /** Runs both server nodes of one test cluster in a single JVM. */
-    private static class MigrationClusterProcess {
-        /** @param args Base64-encoded path to the cluster process properties. */
-        public static void main(String[] args) throws Exception {
-            System.out.println(GridJavaProcess.PID_MSG_PREFIX + ProcessHandle.current().pid());
-
-            Path file = Path.of(System.getProperty("java.io.tmpdir"), args[0]);
-
-            Properties descriptor = new Properties();
-
-            try (var in = Files.newInputStream(file)) {
-                descriptor.load(in);
-            }
-
-            String cluster = descriptor.getProperty("cluster");
-            int discoPort = Integer.parseInt(descriptor.getProperty("discoveryPort"));
-            int clientPort = Integer.parseInt(descriptor.getProperty("clientPort"));
-            String workDir = descriptor.getProperty("workDir");
-            boolean persistenceEnabled = Boolean.parseBoolean(descriptor.getProperty("persistenceEnabled"));
-            String pluginProviderCls = descriptor.getProperty("pluginProviderClass");
-
-            for (int i = 0; i < CLUSTER_NODES; i++) {
-                IgniteConfiguration cfg = new IgniteConfiguration()
-                    .setIgniteInstanceName(cluster + "-" + i)
-                    .setLocalHost(LOOPBACK_HOST)
-                    .setWorkDirectory(workDir)
-                    .setPeerClassLoadingEnabled(true)
-                    .setIncludeEventTypes(EVT_CACHE_QUERY_OBJECT_READ)
-                    .setCheckpointSpi(new SharedFsCheckpointSpi())
-                    .setClientConnectorConfiguration(new ClientConnectorConfiguration()
-                        .setPort(clientPort + i).setPortRange(0))
-                    .setDiscoverySpi(new TcpDiscoverySpi().setLocalPort(discoPort).setLocalPortRange(10)
-                        .setIpFinder(new TcpDiscoveryVmIpFinder()
-                            .setAddresses(Collections.singleton(LOOPBACK_HOST + ':' + discoPort))))
-                    .setDataStorageConfiguration(new DataStorageConfiguration()
-                        .setDefaultDataRegionConfiguration(new DataRegionConfiguration()
-                            .setMaxSize(100 * 1024 * 1024).setPersistenceEnabled(persistenceEnabled)));
-
-                if (!pluginProviderCls.isEmpty()) {
-                    Class<?> providerCls = Class.forName(pluginProviderCls);
-
-                    Constructor<?> constructor = providerCls.getDeclaredConstructor();
-
-                    constructor.setAccessible(true);
-
-                    cfg.setPluginProviders((PluginProvider<?>)constructor.newInstance());
-                }
-
-                Ignition.start(cfg);
-            }
-
-            new CountDownLatch(1).await();
-        }
-    }
 }
