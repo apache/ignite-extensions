@@ -35,6 +35,7 @@
     <version>1</version>
 
     <properties>
+        <spring.version>7.1.0</spring.version>
         <spring-boot.version>4.0.9</spring-boot.version>
         <spring.data.version>4.0.8</spring.data.version>
         <activemq.version>5.12.0</activemq.version>
