@@ -26,24 +26,19 @@ import java.util.function.Function;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.configuration.IgniteConfiguration;
 import org.apache.ignite.util.migration.category.cache.data.CacheDataMigrationConfiguration;
-import org.apache.ignite.util.migration.endpoint.ThickClientIgniteIgniteMigrationEndpoint;
+import org.apache.ignite.util.migration.endpoint.ThickClientIgniteMigrationEndpoint;
 import org.junit.Test;
 import org.springframework.context.support.GenericApplicationContext;
 
 import static org.apache.ignite.util.migration.IgniteToIgniteMigrationCommandLine.configuration;
 import static org.apache.ignite.util.migration.IgniteToIgniteMigrationCommandLine.context;
 import static org.apache.ignite.util.migration.IgniteToIgniteMigrationCommandLine.parse;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
-import static org.junit.Assert.assertTrue;
 
 /** */
 public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTest {
     /** Destination provided by the custom CLI endpoint test. */
-    private static IgniteIgniteMigrationConsuner<?> commandLineDestination;
+    private static IgniteMigrationConsumer<?> commandLineDestination;
 
     /** */
     @Test
@@ -264,12 +259,12 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         dest.createCache(new CacheConfiguration<Integer, String>("custom-destination")
             .setGroupName("grp1"));
 
-        commandLineDestination = ThickClientIgniteIgniteMigrationEndpoint.create(getConfiguration(DEST + "-writer").setClientMode(true));
+        commandLineDestination = ThickClientIgniteMigrationEndpoint.create(getConfiguration(DEST + "-writer").setClientMode(true));
 
         try {
             assertEquals(0, IgniteToIgniteMigrationCommandLine.run(
                 "--src-client-node-config", getClass().getResource("/migration/source.xml").toExternalForm(),
-                "--destination", CustomConsunerIgnite.class.getName(),
+                "--destination", CustomConsumer.class.getName(),
                 "--config", getClass().getResource("/migration/migration-cfg.xml").toExternalForm(),
                 "--skip-cdc-info", "--skip-expire-time"));
         }
@@ -314,9 +309,9 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
     }
 
     /** Custom destination that delegates to the fixture's thick-client endpoint. */
-    public static class CustomConsunerIgnite implements IgniteIgniteMigrationConsuner<Object> {
+    public static class CustomConsumer implements IgniteMigrationConsumer<Object> {
         /** Wrapped destination endpoint. */
-        private final IgniteIgniteMigrationConsuner<?> delegate = commandLineDestination;
+        private final IgniteMigrationConsumer<?> delegate = commandLineDestination;
 
         /** {@inheritDoc} */
         @Override public Object origin() {

@@ -38,8 +38,8 @@ import org.apache.ignite.plugin.PluginProvider;
 import org.apache.ignite.spi.discovery.tcp.TcpDiscoverySpi;
 import org.apache.ignite.spi.discovery.tcp.ipfinder.vm.TcpDiscoveryVmIpFinder;
 import org.apache.ignite.testframework.junits.common.GridCommonAbstractTest;
-import org.apache.ignite.util.migration.endpoint.ThickClientIgniteIgniteMigrationEndpoint;
-import org.apache.ignite.util.migration.endpoint.ThinClientIgniteIgniteMigrationEndpoint;
+import org.apache.ignite.util.migration.endpoint.ThickClientIgniteMigrationEndpoint;
+import org.apache.ignite.util.migration.endpoint.ThinClientIgniteMigrationEndpoint;
 import org.jetbrains.annotations.Nullable;
 
 import static org.apache.ignite.events.EventType.EVT_CACHE_QUERY_OBJECT_READ;
@@ -139,15 +139,15 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
     /** Source endpoint targeting the source cluster. */
     protected IgniteMigrationOrigin<?> sourceEndpoint(boolean thick) throws Exception {
         return thick
-            ? ThickClientIgniteIgniteMigrationEndpoint.create(getConfiguration(SRC + "-reader").setClientMode(true))
-            : ThinClientIgniteIgniteMigrationEndpoint.create(new ClientConfiguration().setAddresses(thinAddress(SRC + "-0")));
+            ? ThickClientIgniteMigrationEndpoint.create(getConfiguration(SRC + "-reader").setClientMode(true))
+            : ThinClientIgniteMigrationEndpoint.create(new ClientConfiguration().setAddresses(thinAddress(SRC + "-0")));
     }
 
     /** Destination endpoint targeting the destination cluster. */
-    protected IgniteIgniteMigrationConsuner<?> destinationEndpoint(boolean thick) throws Exception {
+    protected IgniteMigrationConsumer<?> destinationEndpoint(boolean thick) throws Exception {
         return thick
-            ? ThickClientIgniteIgniteMigrationEndpoint.create(getConfiguration(DEST + "-writer").setClientMode(true))
-            : ThinClientIgniteIgniteMigrationEndpoint.create(new ClientConfiguration().setAddresses(thinAddress(DEST + "-0")));
+            ? ThickClientIgniteMigrationEndpoint.create(getConfiguration(DEST + "-writer").setClientMode(true))
+            : ThinClientIgniteMigrationEndpoint.create(new ClientConfiguration().setAddresses(thinAddress(DEST + "-0")));
     }
 
     /** Runs migration through a configured thick/thin endpoint pair. */
@@ -156,7 +156,11 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
     }
 
     /** Runs migration from the configured source endpoint to the supplied destination. */
-    protected void migrate(boolean srcThick, IgniteIgniteMigrationConsuner<?> dest, IgniteToIgniteMigrationConfiguration cfg) throws Exception {
+    protected void migrate(
+        boolean srcThick,
+        IgniteMigrationConsumer<?> dest,
+        IgniteToIgniteMigrationConfiguration cfg
+    ) throws Exception {
         IgniteMigrationOrigin<?> src = sourceEndpoint(srcThick);
 
         IgniteToIgniteMigration.start(src, dest, cfg.logger(log));

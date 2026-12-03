@@ -22,8 +22,8 @@ import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.binary.BinaryType;
 import org.apache.ignite.client.IgniteClient;
 import org.apache.ignite.internal.client.thin.ClientBinary;
+import org.apache.ignite.util.migration.IgniteMigrationConsumer;
 import org.apache.ignite.util.migration.MigrationCategory;
-import org.apache.ignite.util.migration.IgniteIgniteMigrationConsuner;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 
 import static org.apache.ignite.internal.MarshallerPlatformIds.JAVA_ID;
@@ -39,7 +39,7 @@ public class ThinClientTypeMappingsTransferrer extends AbstractCategoryTransferr
     }
 
     /** {@inheritDoc} */
-    @Override protected void doTransfer(IgniteIgniteMigrationConsuner<?> dest) {
+    @Override protected void doTransfer(IgniteMigrationConsumer<?> dest) {
         Object binary0 = origin.binary();
 
         if (!(binary0 instanceof ClientBinary cliBinary))

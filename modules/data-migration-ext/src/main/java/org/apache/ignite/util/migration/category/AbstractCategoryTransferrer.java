@@ -19,8 +19,8 @@ package org.apache.ignite.util.migration.category;
 
 import java.util.concurrent.TimeUnit;
 import org.apache.ignite.IgniteLogger;
+import org.apache.ignite.util.migration.IgniteMigrationConsumer;
 import org.apache.ignite.util.migration.MigrationCategory;
-import org.apache.ignite.util.migration.IgniteIgniteMigrationConsuner;
 
 /**
  * Migration source, category metadata, and transfer logging for category transferrers.
@@ -69,7 +69,7 @@ public abstract class AbstractCategoryTransferrer<SRC, ENTITY> {
      *
      * @param dest Destination.
      */
-    public final void transfer(IgniteIgniteMigrationConsuner<?> dest) {
+    public final void transfer(IgniteMigrationConsumer<?> dest) {
         long start = System.nanoTime();
 
         info("Starting category transfer [category=" + category() + "].");
@@ -81,10 +81,10 @@ public abstract class AbstractCategoryTransferrer<SRC, ENTITY> {
     }
 
     /** Abstract implementation for this category. */
-    protected abstract void doTransfer(IgniteIgniteMigrationConsuner<?> dest);
+    protected abstract void doTransfer(IgniteMigrationConsumer<?> dest);
 
     /** Writes one entity directly to the destination. */
-    protected final void transferEntity(IgniteIgniteMigrationConsuner<?> dest, ENTITY entity) {
+    protected final void transferEntity(IgniteMigrationConsumer<?> dest, ENTITY entity) {
         if (entity == null)
             return;
 
@@ -101,7 +101,7 @@ public abstract class AbstractCategoryTransferrer<SRC, ENTITY> {
      * @param dest Migration destination.
      * @param entity Entity written to the destination.
      */
-    protected void onEntityAccepted(IgniteIgniteMigrationConsuner<?> dest, ENTITY entity) {
+    protected void onEntityAccepted(IgniteMigrationConsumer<?> dest, ENTITY entity) {
         // No-op.
     }
 

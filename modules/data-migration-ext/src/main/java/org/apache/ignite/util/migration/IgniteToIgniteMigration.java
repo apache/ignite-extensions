@@ -49,7 +49,11 @@ public class IgniteToIgniteMigration {
      * @param to Destination endpoint.
      * @param mCfg Migration configuration.
      */
-    public static void start(IgniteMigrationOrigin<?> from, IgniteIgniteMigrationConsuner<?> to, IgniteToIgniteMigrationConfiguration mCfg) {
+    public static void start(
+        IgniteMigrationOrigin<?> from,
+        IgniteMigrationConsumer<?> to,
+        IgniteToIgniteMigrationConfiguration mCfg
+    ) {
         long start = System.nanoTime();
 
         IgniteLogger log = mCfg.logger();
@@ -87,7 +91,7 @@ public class IgniteToIgniteMigration {
     }
 
     /** Runs the migration with a {@link Ignite} client connection. */
-    private static void runThickSrckPipeline(IgniteIgniteMigrationConsuner<?> to, IgniteEx src, IgniteToIgniteMigrationConfiguration mCfg) {
+    private static void runThickSrckPipeline(IgniteMigrationConsumer<?> to, IgniteEx src, IgniteToIgniteMigrationConfiguration mCfg) {
         IgniteLogger log = mCfg.logger();
 
         if (!mCfg.noBinaryMetadataCreate() && supports(to, MigrationCategory.BINARY_METADATA, log))
@@ -132,7 +136,11 @@ public class IgniteToIgniteMigration {
     }
 
     /** Runs the categories that can operate with a thin source connection. */
-    private static void runThinSrcPipeline(IgniteIgniteMigrationConsuner<?> to, IgniteClient src, IgniteToIgniteMigrationConfiguration mCfg) {
+    private static void runThinSrcPipeline(
+        IgniteMigrationConsumer<?> to,
+        IgniteClient src,
+        IgniteToIgniteMigrationConfiguration mCfg
+    ) {
         IgniteLogger log = mCfg.logger();
 
         log.warning("Thin-client mode transfers binary metadata known to the thin source and Java mappings whose " +
@@ -176,7 +184,7 @@ public class IgniteToIgniteMigration {
     }
 
     /** Checks destination support and reports categories that will not be transferred. */
-    private static boolean supports(IgniteIgniteMigrationConsuner<?> dest, MigrationCategory category, IgniteLogger log) {
+    private static boolean supports(IgniteMigrationConsumer<?> dest, MigrationCategory category, IgniteLogger log) {
         if (dest.supports(category))
             return true;
 

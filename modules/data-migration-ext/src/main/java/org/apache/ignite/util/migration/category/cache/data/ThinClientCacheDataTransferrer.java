@@ -41,8 +41,8 @@ import org.apache.ignite.client.IgniteClient;
 import org.apache.ignite.internal.binary.BinaryObjectEx;
 import org.apache.ignite.internal.binary.BinaryTypeImpl;
 import org.apache.ignite.internal.processors.cache.CacheType;
+import org.apache.ignite.util.migration.IgniteMigrationConsumer;
 import org.apache.ignite.util.migration.MigrationCategory;
-import org.apache.ignite.util.migration.IgniteIgniteMigrationConsuner;
 import org.apache.ignite.util.migration.category.cache.configuration.CacheConfigurationMigrationEntity;
 import org.apache.ignite.util.migration.category.type.TypeMappingMigrationEntity;
 
@@ -91,13 +91,13 @@ public class ThinClientCacheDataTransferrer extends AbstractCacheDataTransferrer
     }
 
     /** {@inheritDoc} */
-    @Override protected void beforeTransfer(IgniteIgniteMigrationConsuner<?> dest) {
+    @Override protected void beforeTransfer(IgniteMigrationConsumer<?> dest) {
         log.warning("Thin client source scans do not expose entry versions or expiry timestamps; source entry metadata " +
             "cannot be preserved.");
     }
 
     /** {@inheritDoc} */
-    @Override protected void submitReadTasks(ExecutorService exec, int readThreads, IgniteIgniteMigrationConsuner<?> dest) {
+    @Override protected void submitReadTasks(ExecutorService exec, int readThreads, IgniteMigrationConsumer<?> dest) {
         Queue<String> caches = new ConcurrentLinkedQueue<>(cacheNameMap.keySet());
 
         for (int i = 0; i < readThreads; i++)
@@ -105,7 +105,7 @@ public class ThinClientCacheDataTransferrer extends AbstractCacheDataTransferrer
     }
 
     /** Reads assigned caches into the bounded writer queue. */
-    private Void read(Queue<String> caches, IgniteIgniteMigrationConsuner<?> dest) throws InterruptedException {
+    private Void read(Queue<String> caches, IgniteMigrationConsumer<?> dest) throws InterruptedException {
         try {
             String cache;
 
@@ -129,7 +129,7 @@ public class ThinClientCacheDataTransferrer extends AbstractCacheDataTransferrer
     }
 
     /** Scans one source cache through the thin-client ScanQuery. */
-    private void readCache(String srcCache, int totalCaches, IgniteIgniteMigrationConsuner<?> dest) throws InterruptedException {
+    private void readCache(String srcCache, int totalCaches, IgniteMigrationConsumer<?> dest) throws InterruptedException {
         long start = System.nanoTime();
 
         String destCache = cacheNameMap.get(srcCache);
@@ -185,7 +185,7 @@ public class ThinClientCacheDataTransferrer extends AbstractCacheDataTransferrer
     }
 
     /** Registers metadata recursively for a binary object and any nested objects in its fields. */
-    private void registerBinaryValue(IgniteIgniteMigrationConsuner<?> dest, Object val, Set<Object> visited) {
+    private void registerBinaryValue(IgniteMigrationConsumer<?> dest, Object val, Set<Object> visited) {
         if (val == null || !visited.add(val))
             return;
 
@@ -218,7 +218,7 @@ public class ThinClientCacheDataTransferrer extends AbstractCacheDataTransferrer
     }
 
     /** Registers one type's binary schema and any Java class mapping available to the migration process. */
-    private void registerBinaryType(IgniteIgniteMigrationConsuner<?> dest, BinaryTypeImpl type) {
+    private void registerBinaryType(IgniteMigrationConsumer<?> dest, BinaryTypeImpl type) {
         int typeId = type.metadata().typeId();
         Object mux = metadataLocks.computeIfAbsent(typeId, id -> new Object());
 
@@ -257,7 +257,7 @@ public class ThinClientCacheDataTransferrer extends AbstractCacheDataTransferrer
     }
 
     /** Registers a source mapping through the destination receiver contract. */
-    private void registerTypeMapping(IgniteIgniteMigrationConsuner<?> dest, TypeMappingMigrationEntity mapping) {
+    private void registerTypeMapping(IgniteMigrationConsumer<?> dest, TypeMappingMigrationEntity mapping) {
         if (dest.origin() instanceof IgniteClient && mapping.platformId() != JAVA_ID) {
             log.warning("Thin client cannot register a non-Java platform mapping, leaving it unmapped " +
                 "[platformId=" + mapping.platformId() + ", typeName='" + mapping.typeName() + "'].");

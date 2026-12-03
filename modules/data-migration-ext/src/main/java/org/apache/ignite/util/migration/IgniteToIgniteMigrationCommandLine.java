@@ -37,8 +37,8 @@ import org.apache.ignite.internal.util.typedef.internal.U;
 import org.apache.ignite.util.migration.category.cache.configuration.CacheMigrationConfiguration;
 import org.apache.ignite.util.migration.category.cache.data.CacheDataMigrationConfiguration;
 import org.apache.ignite.util.migration.category.metastorage.MetastorageMigrationConfiguration;
-import org.apache.ignite.util.migration.endpoint.ThickClientIgniteIgniteMigrationEndpoint;
-import org.apache.ignite.util.migration.endpoint.ThinClientIgniteIgniteMigrationEndpoint;
+import org.apache.ignite.util.migration.endpoint.ThickClientIgniteMigrationEndpoint;
+import org.apache.ignite.util.migration.endpoint.ThinClientIgniteMigrationEndpoint;
 import org.jetbrains.annotations.Nullable;
 import org.springframework.beans.factory.xml.XmlBeanDefinitionReader;
 import org.springframework.context.support.GenericApplicationContext;
@@ -131,6 +131,11 @@ public class IgniteToIgniteMigrationCommandLine {
                     ? nodeConfiguration(destCtx, "destination")
                     : null;
 
+                if (!cfg.noBinaryMetadataCreate() && srcCfg != null && destCfg != null && !destCfg.isPeerClassLoadingEnabled()) {
+                    throw new IllegalArgumentException("Peer class loading must be enabled on the destination client node " +
+                        "when migrating binary metadata from a thick source to a thick destination.");
+                }
+
                 ClientConfiguration srcClientCfg = srcCfg == null
                     ? thinConfiguration(options, "src", srcCtx)
                     : null;
@@ -165,17 +170,18 @@ public class IgniteToIgniteMigrationCommandLine {
                 configureCacheConfigurationTransformer(options, cfg, destCfg);
 
                 IgniteMigrationOrigin<?> src = srcCfg != null
-                    ? ThickClientIgniteIgniteMigrationEndpoint.create(srcCfg)
-                    : ThinClientIgniteIgniteMigrationEndpoint.create(srcClientCfg);
+                    ? ThickClientIgniteMigrationEndpoint.create(srcCfg)
+                    : ThinClientIgniteMigrationEndpoint.create(srcClientCfg);
 
-                IgniteIgniteMigrationConsuner<?> dest;
+                IgniteMigrationConsumer<?> dest;
 
                 if (destCfg != null)
-                    dest = ThickClientIgniteIgniteMigrationEndpoint.create(destCfg);
+                    dest = ThickClientIgniteMigrationEndpoint.create(destCfg);
                 else if (options.containsKey("destination"))
-                    dest = (IgniteIgniteMigrationConsuner<?>)Class.forName(options.get("destination")).getDeclaredConstructor().newInstance();
+                    dest = (IgniteMigrationConsumer<?>)Class.forName(options.get("destination"))
+                        .getDeclaredConstructor().newInstance();
                 else
-                    dest = ThinClientIgniteIgniteMigrationEndpoint.create(destClientCfg);
+                    dest = ThinClientIgniteMigrationEndpoint.create(destClientCfg);
 
                 IgniteToIgniteMigration.start(src, dest, cfg);
             }

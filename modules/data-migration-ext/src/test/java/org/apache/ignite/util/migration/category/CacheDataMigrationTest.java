@@ -505,6 +505,8 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         assertEquals(entity.getFields(), migratedEntity.getFields());
         assertEquals(entity.getAliases(), migratedEntity.getAliases());
 
+        // Java thin-client cache configuration serialization reverses index field directions; see ClientUtils and
+        // PlatformConfigurationUtils in Ignite core.
         if (srcThick && destThick)
             assertEquals(entity.getIndexes(), migratedEntity.getIndexes());
     }

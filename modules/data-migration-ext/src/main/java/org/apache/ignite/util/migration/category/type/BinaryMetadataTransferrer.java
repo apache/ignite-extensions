@@ -17,14 +17,19 @@
 
 package org.apache.ignite.util.migration.category.type;
 
+import java.util.ArrayList;
+import java.util.List;
 import org.apache.ignite.Ignite;
+import org.apache.ignite.IgniteException;
 import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.binary.BinaryType;
 import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.binary.BinaryContext;
 import org.apache.ignite.internal.binary.BinaryMetadata;
+import org.apache.ignite.lang.IgniteRunnable;
+import org.apache.ignite.resources.IgniteInstanceResource;
+import org.apache.ignite.util.migration.IgniteMigrationConsumer;
 import org.apache.ignite.util.migration.MigrationCategory;
-import org.apache.ignite.util.migration.IgniteIgniteMigrationConsuner;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 
 /** Provides binary metadata migration by an {@link Ignite} client node. */
@@ -38,19 +43,62 @@ public class BinaryMetadataTransferrer extends AbstractCategoryTransferrer<Ignit
     }
 
     /** {@inheritDoc} */
-    @Override protected void doTransfer(IgniteIgniteMigrationConsuner<?> dest) {
+    @Override protected void doTransfer(IgniteMigrationConsumer<?> dest) {
         BinaryContext bCtxFrom = origin.context().cacheObjects().binaryContext();
+
+        List<Integer> typeIds = new ArrayList<>();
 
         for (BinaryType type : bCtxFrom.metadata()) {
             BinaryMetadata metadata = bCtxFrom.metadata0(type.typeId());
 
-            if (metadata != null)
+            if (metadata != null) {
                 transferEntity(dest, metadata);
+
+                typeIds.add(metadata.typeId());
+            }
+        }
+
+        // Metadata updates can return before destination servers finish writing the types to disk. Creating a SQL
+        // cache may write the same metadata concurrently, so wait for the pending writes before creating caches.
+        if (!typeIds.isEmpty() && dest.origin() instanceof IgniteEx ignite) {
+            info("Waiting for binary metadata writes on destination servers [types=" + typeIds.size() + "].");
+
+            ignite.compute(ignite.cluster().forServers()).broadcast(new AwaitMetadataWrites(typeIds));
         }
     }
 
     /** {@inheritDoc} */
     @Override protected String entityDescription(BinaryMetadata metadata) {
         return "binary metadata [name='" + metadata.typeName() + "', typeId=" + metadata.typeId() + "]";
+    }
+
+    /** Waits for accepted metadata writes on each destination server before cache creation. */
+    private static class AwaitMetadataWrites implements IgniteRunnable {
+        /** */
+        private static final long serialVersionUID = 0L;
+
+        /** Transferred type IDs. */
+        private final List<Integer> typeIds;
+
+        /** Local destination server. */
+        @IgniteInstanceResource
+        private transient Ignite ignite;
+
+        /** @param typeIds Transferred type IDs. */
+        private AwaitMetadataWrites(List<Integer> typeIds) {
+            this.typeIds = typeIds;
+        }
+
+        /** {@inheritDoc} */
+        @Override public void run() {
+            IgniteEx node = (IgniteEx)ignite;
+
+            for (int typeId : typeIds) {
+                if (node.context().cacheObjects().binaryContext().metadata0(typeId) == null)
+                    throw new IgniteException("Transferred binary metadata is missing [typeId=" + typeId + "].");
+
+                node.context().cacheObjects().waitMetadataWriteIfNeeded(typeId);
+            }
+        }
     }
 }

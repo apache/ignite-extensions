@@ -20,7 +20,7 @@ package org.apache.ignite.util.migration;
 import java.util.List;
 
 /** Migration destination. */
-public interface IgniteIgniteMigrationConsuner<T> extends IgniteMigrationOrigin<T> {
+public interface IgniteMigrationConsumer<T> extends IgniteMigrationOrigin<T> {
     /**
      * Accepts one transferred entity.
      *

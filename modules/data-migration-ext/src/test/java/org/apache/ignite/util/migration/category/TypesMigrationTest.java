@@ -95,6 +95,9 @@ public class TypesMigrationTest extends AbstractMigrationTest {
 
         assertMigratedCache(KNOWN_CACHE, KNOWN_DATA);
         assertMigratedCache(OTHER_CACHE, OTHER_DATA);
+
+        for (int i = 0; i < CLUSTER_NODES; i++)
+            assertNotNull(grid(DEST + "-" + i).binary().type(CustomData.class.getName()));
     }
 
     /** Creates the first cache and typed value through an Ignite node. */

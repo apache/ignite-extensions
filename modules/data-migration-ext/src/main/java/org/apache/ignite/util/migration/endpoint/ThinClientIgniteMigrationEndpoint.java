@@ -26,8 +26,8 @@ import org.apache.ignite.client.IgniteClient;
 import org.apache.ignite.configuration.ClientConfiguration;
 import org.apache.ignite.internal.binary.BinaryMetadata;
 import org.apache.ignite.internal.client.thin.ClientBinary;
+import org.apache.ignite.util.migration.IgniteMigrationConsumer;
 import org.apache.ignite.util.migration.MigrationCategory;
-import org.apache.ignite.util.migration.IgniteIgniteMigrationConsuner;
 import org.apache.ignite.util.migration.category.cache.configuration.CacheConfigurationMigrationEntity;
 import org.apache.ignite.util.migration.category.cache.configuration.ThinClientCacheConfigurationsTransferrer;
 import org.apache.ignite.util.migration.category.type.TypeMappingMigrationEntity;
@@ -35,7 +35,7 @@ import org.apache.ignite.util.migration.category.type.TypeMappingMigrationEntity
 import static org.apache.ignite.internal.MarshallerPlatformIds.JAVA_ID;
 
 /** Thin-client migration endpoint. */
-public class ThinClientIgniteIgniteMigrationEndpoint implements IgniteIgniteMigrationConsuner<IgniteClient> {
+public class ThinClientIgniteMigrationEndpoint implements IgniteMigrationConsumer<IgniteClient> {
     /** Client configuration. */
     private final ClientConfiguration cfg;
 
@@ -48,7 +48,7 @@ public class ThinClientIgniteIgniteMigrationEndpoint implements IgniteIgniteMigr
     /**
      * @param cfg Thin-client configuration.
      */
-    private ThinClientIgniteIgniteMigrationEndpoint(ClientConfiguration cfg) {
+    private ThinClientIgniteMigrationEndpoint(ClientConfiguration cfg) {
         this.cfg = cfg;
     }
 
@@ -56,11 +56,11 @@ public class ThinClientIgniteIgniteMigrationEndpoint implements IgniteIgniteMigr
      * @param cfg Thin-client configuration.
      * @return Thin-client migration endpoint.
      */
-    public static ThinClientIgniteIgniteMigrationEndpoint create(ClientConfiguration cfg) {
+    public static ThinClientIgniteMigrationEndpoint create(ClientConfiguration cfg) {
         if (cfg == null)
             throw new IllegalArgumentException("Client configuration must not be null.");
 
-        return new ThinClientIgniteIgniteMigrationEndpoint(cfg);
+        return new ThinClientIgniteMigrationEndpoint(cfg);
     }
 
     /** {@inheritDoc} */
@@ -161,7 +161,7 @@ public class ThinClientIgniteIgniteMigrationEndpoint implements IgniteIgniteMigr
         if (category == MigrationCategory.METASTORAGE_ENTRY)
             return false;
 
-        return IgniteIgniteMigrationConsuner.super.supports(category);
+        return IgniteMigrationConsumer.super.supports(category);
     }
 
     /** {@inheritDoc} */

@@ -26,8 +26,8 @@ import java.util.Set;
 import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.internal.processors.cache.CacheType;
+import org.apache.ignite.util.migration.IgniteMigrationConsumer;
 import org.apache.ignite.util.migration.MigrationCategory;
-import org.apache.ignite.util.migration.IgniteIgniteMigrationConsuner;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 
 /**
@@ -106,7 +106,7 @@ public abstract class AbstractCacheConfigurationsTransferrer<SRC>
     }
 
     /** {@inheritDoc} */
-    @Override protected void doTransfer(IgniteIgniteMigrationConsuner<?> dest) {
+    @Override protected void doTransfer(IgniteMigrationConsumer<?> dest) {
         prepare();
 
         if (cacheCfgs.isEmpty()) {

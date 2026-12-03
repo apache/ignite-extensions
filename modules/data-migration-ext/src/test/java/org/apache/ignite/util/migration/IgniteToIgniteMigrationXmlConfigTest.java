@@ -17,13 +17,15 @@
 
 package org.apache.ignite.util.migration;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import org.apache.ignite.IgniteException;
 import org.apache.ignite.configuration.ClientConfiguration;
 import org.apache.ignite.configuration.IgniteConfiguration;
 import org.apache.ignite.spi.discovery.tcp.TcpDiscoverySpi;
 import org.apache.ignite.spi.discovery.tcp.ipfinder.vm.TcpDiscoveryVmIpFinder;
-import org.apache.ignite.util.migration.endpoint.ThickClientIgniteIgniteMigrationEndpoint;
-import org.apache.ignite.util.migration.endpoint.ThinClientIgniteIgniteMigrationEndpoint;
+import org.apache.ignite.util.migration.endpoint.ThickClientIgniteMigrationEndpoint;
+import org.apache.ignite.util.migration.endpoint.ThinClientIgniteMigrationEndpoint;
 import org.junit.Test;
 import org.springframework.context.support.GenericApplicationContext;
 
@@ -31,11 +33,29 @@ import static org.apache.ignite.testframework.GridTestUtils.assertThrows;
 import static org.apache.ignite.util.migration.IgniteToIgniteMigrationCommandLine.context;
 import static org.apache.ignite.util.migration.IgniteToIgniteMigrationCommandLine.nodeConfiguration;
 import static org.apache.ignite.util.migration.IgniteToIgniteMigrationCommandLine.thinConfiguration;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
 
 /** Spring XML connection configuration and cluster identity validation tests. */
 public class IgniteToIgniteMigrationXmlConfigTest extends AbstractMigrationTest {
+    /** Binary metadata migration rejects a thick destination configuration without P2P. */
+    @Test
+    public void testBinaryMetadataRequiresPeerClassLoading() {
+        ByteArrayOutputStream err = new java.io.ByteArrayOutputStream();
+        PrintStream original = System.err;
+
+        try {
+            System.setErr(new java.io.PrintStream(err));
+
+            assertEquals(1, IgniteToIgniteMigrationCommandLine.run(
+                "--src-client-node-config", "migration/source.xml",
+                "--dest-client-node-config", "migration/no-p2p.xml"));
+        }
+        finally {
+            System.setErr(original);
+        }
+
+        assertTrue(err.toString().contains("Peer class loading must be enabled on the destination client node"));
+    }
+
     /** A valid XML with one IgniteConfiguration bean loads and produces a client-mode configuration. */
     @Test
     public void testValidXml() throws Exception {
@@ -107,8 +127,8 @@ public class IgniteToIgniteMigrationXmlConfigTest extends AbstractMigrationTest 
 
         assertThrows(log, () -> {
             IgniteToIgniteMigration.start(
-                ThickClientIgniteIgniteMigrationEndpoint.create(getConfiguration(SRC + "-reader").setClientMode(true)),
-                ThickClientIgniteIgniteMigrationEndpoint.create(getConfiguration(SRC + "-writer").setClientMode(true)),
+                ThickClientIgniteMigrationEndpoint.create(getConfiguration(SRC + "-reader").setClientMode(true)),
+                ThickClientIgniteMigrationEndpoint.create(getConfiguration(SRC + "-writer").setClientMode(true)),
                 new IgniteToIgniteMigrationConfiguration().logger(log));
 
             return null;
@@ -124,8 +144,8 @@ public class IgniteToIgniteMigrationXmlConfigTest extends AbstractMigrationTest 
 
         assertThrows(log, () -> {
             IgniteToIgniteMigration.start(
-                ThickClientIgniteIgniteMigrationEndpoint.create(getConfiguration(SRC + "-reader").setClientMode(true)),
-                ThinClientIgniteIgniteMigrationEndpoint.create(new ClientConfiguration().setAddresses(thinAddress(SRC + "-0"))),
+                ThickClientIgniteMigrationEndpoint.create(getConfiguration(SRC + "-reader").setClientMode(true)),
+                ThinClientIgniteMigrationEndpoint.create(new ClientConfiguration().setAddresses(thinAddress(SRC + "-0"))),
                 new IgniteToIgniteMigrationConfiguration().logger(log));
 
             return null;
