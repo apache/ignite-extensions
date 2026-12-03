@@ -23,7 +23,7 @@ import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.processors.marshaller.MappedName;
 import org.apache.ignite.util.migration.MigrationCategory;
-import org.apache.ignite.util.migration.MigrationDestination;
+import org.apache.ignite.util.migration.IgniteIgniteMigrationConsuner;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 
 /** Provides type mappings from a connected source. */
@@ -37,7 +37,7 @@ public class TypeMappingsTransferrer extends AbstractCategoryTransferrer<IgniteE
     }
 
     /** {@inheritDoc} */
-    @Override protected void doTransfer(MigrationDestination<?> dest) {
+    @Override protected void doTransfer(IgniteIgniteMigrationConsuner<?> dest) {
         List<Map<Integer, MappedName>> mappings = origin.context().marshallerContext().getCachedMappings();
 
         for (int platform = 0; platform < mappings.size(); platform++) {

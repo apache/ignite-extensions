@@ -44,7 +44,7 @@ import org.apache.ignite.internal.processors.cache.query.CacheQuery;
 import org.apache.ignite.internal.util.lang.GridCloseableIterator;
 import org.apache.ignite.internal.util.lang.IgniteOutClosureX;
 import org.apache.ignite.internal.util.typedef.T2;
-import org.apache.ignite.util.migration.MigrationDestination;
+import org.apache.ignite.util.migration.IgniteIgniteMigrationConsuner;
 import org.apache.ignite.util.migration.category.cache.configuration.CacheConfigurationMigrationEntity;
 
 import static org.apache.ignite.internal.processors.cache.query.GridCacheQueryType.SCAN;
@@ -92,7 +92,7 @@ public class CacheDataTransferrer extends AbstractCacheDataTransferrer<IgniteEx>
     }
 
     /** {@inheritDoc} */
-    @Override protected void beforeTransfer(MigrationDestination<?> dest) {
+    @Override protected void beforeTransfer(IgniteIgniteMigrationConsuner<?> dest) {
         List<T2<String, Integer>> parts = partitions(origin, cacheNameMap.keySet());
 
         partitionsToRead.addAll(parts);
@@ -101,7 +101,7 @@ public class CacheDataTransferrer extends AbstractCacheDataTransferrer<IgniteEx>
     }
 
     /** {@inheritDoc} */
-    @Override protected void submitReadTasks(ExecutorService exec, int readThreads, MigrationDestination<?> dest) {
+    @Override protected void submitReadTasks(ExecutorService exec, int readThreads, IgniteIgniteMigrationConsuner<?> dest) {
         for (int i = 0; i < readThreads; i++)
             submitWorker(exec, this::read);
     }

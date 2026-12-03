@@ -19,6 +19,7 @@ package org.apache.ignite.util.migration;
 
 import java.util.Collections;
 import java.util.Objects;
+import java.util.function.Supplier;
 import org.apache.ignite.configuration.ClientConfiguration;
 import org.apache.ignite.configuration.DataRegionConfiguration;
 import org.apache.ignite.configuration.DataStorageConfiguration;
@@ -31,12 +32,15 @@ import org.apache.ignite.internal.processors.cache.version.CacheVersionConflictR
 import org.apache.ignite.internal.processors.cache.version.GridCacheVersionConflictContext;
 import org.apache.ignite.internal.processors.cache.version.GridCacheVersionedEntryEx;
 import org.apache.ignite.plugin.AbstractTestPluginProvider;
+import org.apache.ignite.plugin.PluginConfiguration;
 import org.apache.ignite.plugin.PluginContext;
+import org.apache.ignite.plugin.PluginProvider;
 import org.apache.ignite.spi.discovery.tcp.TcpDiscoverySpi;
 import org.apache.ignite.spi.discovery.tcp.ipfinder.vm.TcpDiscoveryVmIpFinder;
 import org.apache.ignite.testframework.junits.common.GridCommonAbstractTest;
-import org.apache.ignite.util.migration.endpoint.ThickClientMigrationEndpoint;
-import org.apache.ignite.util.migration.endpoint.ThinClientMigrationEndpoint;
+import org.apache.ignite.util.migration.endpoint.ThickClientIgniteIgniteMigrationEndpoint;
+import org.apache.ignite.util.migration.endpoint.ThinClientIgniteIgniteMigrationEndpoint;
+import org.jetbrains.annotations.Nullable;
 
 import static org.apache.ignite.events.EventType.EVT_CACHE_QUERY_OBJECT_READ;
 
@@ -66,8 +70,8 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
     /** Destination cluster client. */
     protected IgniteEx dest;
 
-    /** Whether the test destination provides conflict resolution. */
-    protected boolean conflictResolver = true;
+    /** Optional plugin provider. */
+    protected @Nullable Supplier<PluginProvider<PluginConfiguration>> pluginProvider = DefaultTestPluginProvider::new;
 
     /** Keeps migration integration scenarios within a short timeout. */
     @Override protected long getTestTimeout() {
@@ -92,8 +96,8 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
 
         cfg.setIncludeEventTypes(EVT_CACHE_QUERY_OBJECT_READ);
 
-        if (conflictResolver)
-            cfg.setPluginProviders(new MigrationConflictResolverPluginProvider());
+        if (pluginProvider != null)
+            cfg.setPluginProviders(pluginProvider.get());
 
         cfg.setDataStorageConfiguration(new DataStorageConfiguration().setDefaultDataRegionConfiguration(
             new DataRegionConfiguration().setPersistenceEnabled(false)));
@@ -133,17 +137,17 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
     }
 
     /** Source endpoint targeting the source cluster. */
-    protected MigrationOrigin<?> sourceEndpoint(boolean thick) throws Exception {
+    protected IgniteMigrationOrigin<?> sourceEndpoint(boolean thick) throws Exception {
         return thick
-            ? ThickClientMigrationEndpoint.create(getConfiguration(SRC + "-reader").setClientMode(true))
-            : ThinClientMigrationEndpoint.create(new ClientConfiguration().setAddresses(thinAddress(SRC + "-0")));
+            ? ThickClientIgniteIgniteMigrationEndpoint.create(getConfiguration(SRC + "-reader").setClientMode(true))
+            : ThinClientIgniteIgniteMigrationEndpoint.create(new ClientConfiguration().setAddresses(thinAddress(SRC + "-0")));
     }
 
     /** Destination endpoint targeting the destination cluster. */
-    protected MigrationDestination<?> destinationEndpoint(boolean thick) throws Exception {
+    protected IgniteIgniteMigrationConsuner<?> destinationEndpoint(boolean thick) throws Exception {
         return thick
-            ? ThickClientMigrationEndpoint.create(getConfiguration(DEST + "-writer").setClientMode(true))
-            : ThinClientMigrationEndpoint.create(new ClientConfiguration().setAddresses(thinAddress(DEST + "-0")));
+            ? ThickClientIgniteIgniteMigrationEndpoint.create(getConfiguration(DEST + "-writer").setClientMode(true))
+            : ThinClientIgniteIgniteMigrationEndpoint.create(new ClientConfiguration().setAddresses(thinAddress(DEST + "-0")));
     }
 
     /** Runs migration through a configured thick/thin endpoint pair. */
@@ -152,8 +156,8 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
     }
 
     /** Runs migration from the configured source endpoint to the supplied destination. */
-    protected void migrate(boolean srcThick, MigrationDestination<?> dest, IgniteToIgniteMigrationConfiguration cfg) throws Exception {
-        MigrationOrigin<?> src = sourceEndpoint(srcThick);
+    protected void migrate(boolean srcThick, IgniteIgniteMigrationConsuner<?> dest, IgniteToIgniteMigrationConfiguration cfg) throws Exception {
+        IgniteMigrationOrigin<?> src = sourceEndpoint(srcThick);
 
         IgniteToIgniteMigration.start(src, dest, cfg.logger(log));
     }
@@ -189,7 +193,7 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
     }
 
     /** Test plugin provider for cache conflict resolution. */
-    private static class MigrationConflictResolverPluginProvider extends AbstractTestPluginProvider {
+    private static class DefaultTestPluginProvider extends AbstractTestPluginProvider {
         /** {@inheritDoc} */
         @Override public String name() {
             return "MigrationConflictResolver";
@@ -197,7 +201,7 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
 
         /** {@inheritDoc} */
         @Override public <T> T createComponent(PluginContext ctx, Class<T> cls) {
-            return cls == CacheConflictResolutionManager.class ? (T)new TestConflictResolver<>() : null;
+            return cls == CacheConflictResolutionManager.class ? (T)new TestConflictResolver<Object, Object>() : null;
         }
     }
 

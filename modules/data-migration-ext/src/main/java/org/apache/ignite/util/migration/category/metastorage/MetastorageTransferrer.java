@@ -27,7 +27,7 @@ import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.util.typedef.T2;
 import org.apache.ignite.util.migration.MigrationCategory;
-import org.apache.ignite.util.migration.MigrationDestination;
+import org.apache.ignite.util.migration.IgniteIgniteMigrationConsuner;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 
 /** Transfers distributed metastorage entries. */
@@ -66,7 +66,7 @@ public class MetastorageTransferrer extends AbstractCategoryTransferrer<IgniteEx
     }
 
     /** {@inheritDoc} */
-    @Override protected void doTransfer(MigrationDestination<?> dest) {
+    @Override protected void doTransfer(IgniteIgniteMigrationConsuner<?> dest) {
         List<MetastorageKeyFilter> filters = mCfg.filters();
 
         try {

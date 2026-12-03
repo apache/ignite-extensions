@@ -62,7 +62,7 @@ import org.apache.ignite.internal.util.BasicRateLimiter;
 import org.apache.ignite.internal.util.typedef.T3;
 import org.apache.ignite.internal.util.typedef.internal.U;
 import org.apache.ignite.util.migration.MigrationCategory;
-import org.apache.ignite.util.migration.MigrationDestination;
+import org.apache.ignite.util.migration.IgniteIgniteMigrationConsuner;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 import org.apache.ignite.util.migration.category.cache.configuration.CacheConfigurationMigrationEntity;
 import org.jetbrains.annotations.Nullable;
@@ -151,7 +151,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
     }
 
     /** {@inheritDoc} */
-    @Override protected void doTransfer(MigrationDestination<?> dest) {
+    @Override protected void doTransfer(IgniteIgniteMigrationConsuner<?> dest) {
         if (cacheNameMap.isEmpty()) {
             info("No caches selected for cache data transfer.");
 
@@ -254,7 +254,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
     }
 
     /** Hook run once, after the empty-selection check and before the worker pools are created. */
-    protected void beforeTransfer(MigrationDestination<?> dest) {
+    protected void beforeTransfer(IgniteIgniteMigrationConsuner<?> dest) {
         // No-op.
     }
 
@@ -271,11 +271,11 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
     protected abstract void submitReadTasks(
         ExecutorService exec,
         int readThreads,
-        MigrationDestination<?> dest
+        IgniteIgniteMigrationConsuner<?> dest
     );
 
     /** Consumes writer batches until every reader has finished. */
-    private Void write(MigrationDestination<?> dest) throws IgniteInterruptedCheckedException {
+    private Void write(IgniteIgniteMigrationConsuner<?> dest) throws IgniteInterruptedCheckedException {
         try {
             while (readers.get() != 0 || !batches.isEmpty()) {
                 CacheMigrationBatch batch = batches.poll(100, TimeUnit.MILLISECONDS);
@@ -299,7 +299,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
     }
 
     /** Writes a batch using the best API exposed by the destination connection. */
-    void writeBatch(MigrationDestination<?> dest, CacheMigrationBatch batch) {
+    void writeBatch(IgniteIgniteMigrationConsuner<?> dest, CacheMigrationBatch batch) {
         Object origin = dest.origin();
 
         if (origin instanceof IgniteEx ig)

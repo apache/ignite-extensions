@@ -27,7 +27,7 @@ import org.apache.ignite.internal.processors.datastructures.GridCacheCountDownLa
 import org.apache.ignite.internal.processors.datastructures.GridCacheLockState;
 import org.apache.ignite.internal.processors.datastructures.GridCacheSemaphoreState;
 import org.apache.ignite.util.migration.MigrationCategory;
-import org.apache.ignite.util.migration.MigrationDestination;
+import org.apache.ignite.util.migration.IgniteIgniteMigrationConsuner;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 import org.apache.ignite.util.migration.category.cache.configuration.CacheConfigurationMigrationEntity;
 import org.apache.ignite.util.migration.category.cache.configuration.CacheConfigurationsTransferrer;
@@ -60,7 +60,7 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
     }
 
     /** Transfers backing-cache entries using the source cache names. */
-    @Override protected void doTransfer(MigrationDestination<?> dest) {
+    @Override protected void doTransfer(IgniteIgniteMigrationConsuner<?> dest) {
         List<CacheConfigurationMigrationEntity> caches = CacheConfigurationsTransferrer.sourceCaches(src, CacheType.DATA_STRUCTURES);
 
         for (CacheConfigurationMigrationEntity cache : caches) {

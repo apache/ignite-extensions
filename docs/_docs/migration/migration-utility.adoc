@@ -121,7 +121,7 @@ Use `bin/ignite-to-ignite.sh --help` for the complete usage summary. The main op
 |`--dest-client-node-config FILE` |Required destination choice |Spring XML with an `IgniteConfiguration` bean.
 |`--dest-thin HOST:PORT,...` |Required destination choice |Thin-client destination addresses.
 |`--dest-thin-config FILE` |Required destination choice |Spring XML with a `ClientConfiguration` bean.
-|`--destination CLASS` |— |Custom public no-argument class implementing `MigrationDestination`.
+|`--destination CLASS` |— |Custom public no-argument class implementing `IgniteIgniteMigrationConsuner`.
 |`--config FILE` |— |Spring XML migration settings.
 |`--cache-group-names a,b` |All user caches |Select cache groups or caches.
 |`--no-cache-create` |`false` |Skips creation of destination caches.

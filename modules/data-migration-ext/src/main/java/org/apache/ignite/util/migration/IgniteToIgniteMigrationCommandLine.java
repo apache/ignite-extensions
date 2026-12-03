@@ -37,8 +37,8 @@ import org.apache.ignite.internal.util.typedef.internal.U;
 import org.apache.ignite.util.migration.category.cache.configuration.CacheMigrationConfiguration;
 import org.apache.ignite.util.migration.category.cache.data.CacheDataMigrationConfiguration;
 import org.apache.ignite.util.migration.category.metastorage.MetastorageMigrationConfiguration;
-import org.apache.ignite.util.migration.endpoint.ThickClientMigrationEndpoint;
-import org.apache.ignite.util.migration.endpoint.ThinClientMigrationEndpoint;
+import org.apache.ignite.util.migration.endpoint.ThickClientIgniteIgniteMigrationEndpoint;
+import org.apache.ignite.util.migration.endpoint.ThinClientIgniteIgniteMigrationEndpoint;
 import org.jetbrains.annotations.Nullable;
 import org.springframework.beans.factory.xml.XmlBeanDefinitionReader;
 import org.springframework.context.support.GenericApplicationContext;
@@ -164,18 +164,18 @@ public class IgniteToIgniteMigrationCommandLine {
 
                 configureCacheConfigurationTransformer(options, cfg, destCfg);
 
-                MigrationOrigin<?> src = srcCfg != null
-                    ? ThickClientMigrationEndpoint.create(srcCfg)
-                    : ThinClientMigrationEndpoint.create(srcClientCfg);
+                IgniteMigrationOrigin<?> src = srcCfg != null
+                    ? ThickClientIgniteIgniteMigrationEndpoint.create(srcCfg)
+                    : ThinClientIgniteIgniteMigrationEndpoint.create(srcClientCfg);
 
-                MigrationDestination<?> dest;
+                IgniteIgniteMigrationConsuner<?> dest;
 
                 if (destCfg != null)
-                    dest = ThickClientMigrationEndpoint.create(destCfg);
+                    dest = ThickClientIgniteIgniteMigrationEndpoint.create(destCfg);
                 else if (options.containsKey("destination"))
-                    dest = (MigrationDestination<?>)Class.forName(options.get("destination")).getDeclaredConstructor().newInstance();
+                    dest = (IgniteIgniteMigrationConsuner<?>)Class.forName(options.get("destination")).getDeclaredConstructor().newInstance();
                 else
-                    dest = ThinClientMigrationEndpoint.create(destClientCfg);
+                    dest = ThinClientIgniteIgniteMigrationEndpoint.create(destClientCfg);
 
                 IgniteToIgniteMigration.start(src, dest, cfg);
             }

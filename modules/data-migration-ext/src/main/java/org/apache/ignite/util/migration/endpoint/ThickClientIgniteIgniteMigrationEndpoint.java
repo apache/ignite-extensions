@@ -28,12 +28,12 @@ import org.apache.ignite.configuration.IgniteConfiguration;
 import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.binary.BinaryMetadata;
 import org.apache.ignite.util.migration.MigrationCategory;
-import org.apache.ignite.util.migration.MigrationDestination;
+import org.apache.ignite.util.migration.IgniteIgniteMigrationConsuner;
 import org.apache.ignite.util.migration.category.cache.configuration.CacheConfigurationMigrationEntity;
 import org.apache.ignite.util.migration.category.type.TypeMappingMigrationEntity;
 
 /** Thick client migration endpoint. */
-public class ThickClientMigrationEndpoint implements MigrationDestination<Ignite> {
+public class ThickClientIgniteIgniteMigrationEndpoint implements IgniteIgniteMigrationConsuner<Ignite> {
     /** */
     private final IgniteConfiguration cfg;
 
@@ -44,7 +44,7 @@ public class ThickClientMigrationEndpoint implements MigrationDestination<Ignite
     private boolean closed;
 
     /** */
-    private ThickClientMigrationEndpoint(IgniteConfiguration cfg) {
+    private ThickClientIgniteIgniteMigrationEndpoint(IgniteConfiguration cfg) {
         this.cfg = new IgniteConfiguration(cfg);
     }
 
@@ -52,11 +52,11 @@ public class ThickClientMigrationEndpoint implements MigrationDestination<Ignite
      * @param cfg Client node configuration.
      * @return Thick-client migration endpoint.
      */
-    public static ThickClientMigrationEndpoint create(IgniteConfiguration cfg) {
+    public static ThickClientIgniteIgniteMigrationEndpoint create(IgniteConfiguration cfg) {
         if (!Boolean.TRUE.equals(cfg.isClientMode()))
             throw new IgniteException("Migration requires a client-mode in IgniteConfiguration.");
 
-        return new ThickClientMigrationEndpoint(cfg);
+        return new ThickClientIgniteIgniteMigrationEndpoint(cfg);
     }
 
     /** {@inheritDoc} */

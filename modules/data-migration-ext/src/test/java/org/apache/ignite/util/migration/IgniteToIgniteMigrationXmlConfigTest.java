@@ -22,8 +22,8 @@ import org.apache.ignite.configuration.ClientConfiguration;
 import org.apache.ignite.configuration.IgniteConfiguration;
 import org.apache.ignite.spi.discovery.tcp.TcpDiscoverySpi;
 import org.apache.ignite.spi.discovery.tcp.ipfinder.vm.TcpDiscoveryVmIpFinder;
-import org.apache.ignite.util.migration.endpoint.ThickClientMigrationEndpoint;
-import org.apache.ignite.util.migration.endpoint.ThinClientMigrationEndpoint;
+import org.apache.ignite.util.migration.endpoint.ThickClientIgniteIgniteMigrationEndpoint;
+import org.apache.ignite.util.migration.endpoint.ThinClientIgniteIgniteMigrationEndpoint;
 import org.junit.Test;
 import org.springframework.context.support.GenericApplicationContext;
 
@@ -107,8 +107,8 @@ public class IgniteToIgniteMigrationXmlConfigTest extends AbstractMigrationTest 
 
         assertThrows(log, () -> {
             IgniteToIgniteMigration.start(
-                ThickClientMigrationEndpoint.create(getConfiguration(SRC + "-reader").setClientMode(true)),
-                ThickClientMigrationEndpoint.create(getConfiguration(SRC + "-writer").setClientMode(true)),
+                ThickClientIgniteIgniteMigrationEndpoint.create(getConfiguration(SRC + "-reader").setClientMode(true)),
+                ThickClientIgniteIgniteMigrationEndpoint.create(getConfiguration(SRC + "-writer").setClientMode(true)),
                 new IgniteToIgniteMigrationConfiguration().logger(log));
 
             return null;
@@ -124,8 +124,8 @@ public class IgniteToIgniteMigrationXmlConfigTest extends AbstractMigrationTest 
 
         assertThrows(log, () -> {
             IgniteToIgniteMigration.start(
-                ThickClientMigrationEndpoint.create(getConfiguration(SRC + "-reader").setClientMode(true)),
-                ThinClientMigrationEndpoint.create(new ClientConfiguration().setAddresses(thinAddress(SRC + "-0"))),
+                ThickClientIgniteIgniteMigrationEndpoint.create(getConfiguration(SRC + "-reader").setClientMode(true)),
+                ThinClientIgniteIgniteMigrationEndpoint.create(new ClientConfiguration().setAddresses(thinAddress(SRC + "-0"))),
                 new IgniteToIgniteMigrationConfiguration().logger(log));
 
             return null;

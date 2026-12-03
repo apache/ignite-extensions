@@ -26,7 +26,7 @@ import java.util.function.Function;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.configuration.IgniteConfiguration;
 import org.apache.ignite.util.migration.category.cache.data.CacheDataMigrationConfiguration;
-import org.apache.ignite.util.migration.endpoint.ThickClientMigrationEndpoint;
+import org.apache.ignite.util.migration.endpoint.ThickClientIgniteIgniteMigrationEndpoint;
 import org.junit.Test;
 import org.springframework.context.support.GenericApplicationContext;
 
@@ -43,7 +43,7 @@ import static org.junit.Assert.assertTrue;
 /** */
 public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTest {
     /** Destination provided by the custom CLI endpoint test. */
-    private static MigrationDestination<?> commandLineDestination;
+    private static IgniteIgniteMigrationConsuner<?> commandLineDestination;
 
     /** */
     @Test
@@ -264,12 +264,12 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         dest.createCache(new CacheConfiguration<Integer, String>("custom-destination")
             .setGroupName("grp1"));
 
-        commandLineDestination = ThickClientMigrationEndpoint.create(getConfiguration(DEST + "-writer").setClientMode(true));
+        commandLineDestination = ThickClientIgniteIgniteMigrationEndpoint.create(getConfiguration(DEST + "-writer").setClientMode(true));
 
         try {
             assertEquals(0, IgniteToIgniteMigrationCommandLine.run(
                 "--src-client-node-config", getClass().getResource("/migration/source.xml").toExternalForm(),
-                "--destination", CustomDestination.class.getName(),
+                "--destination", CustomConsunerIgnite.class.getName(),
                 "--config", getClass().getResource("/migration/migration-cfg.xml").toExternalForm(),
                 "--skip-cdc-info", "--skip-expire-time"));
         }
@@ -314,9 +314,9 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
     }
 
     /** Custom destination that delegates to the fixture's thick-client endpoint. */
-    public static class CustomDestination implements MigrationDestination<Object> {
+    public static class CustomConsunerIgnite implements IgniteIgniteMigrationConsuner<Object> {
         /** Wrapped destination endpoint. */
-        private final MigrationDestination<?> delegate = commandLineDestination;
+        private final IgniteIgniteMigrationConsuner<?> delegate = commandLineDestination;
 
         /** {@inheritDoc} */
         @Override public Object origin() {

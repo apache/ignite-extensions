@@ -68,9 +68,6 @@ import static org.junit.Assume.assumeTrue;
 /** Cluster-to-cluster cache data migration tests. */
 @RunWith(Parameterized.class)
 public class CacheDataMigrationTest extends AbstractMigrationTest {
-    /** Whether to configure distinct data center IDs and conflict resolution for repeated migration. */
-    private boolean conflictResolver;
-
     /** Whether to use a thick source endpoint. */
     @Parameterized.Parameter
     public boolean srcThick;
@@ -105,9 +102,6 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         boolean persistenceEnabled = name.startsWith(SRC) ? !srcInMem : !destInMem;
 
         cfg.getDataStorageConfiguration().getDefaultDataRegionConfiguration().setPersistenceEnabled(persistenceEnabled);
-
-        if (conflictResolver)
-            cfg.setPluginProviders(new TestConflictResolverPluginProvider(name.startsWith(SRC) ? (byte)1 : (byte)2));
 
         return cfg;
     }
@@ -260,8 +254,6 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
     /** Expiry timestamps are not migrated when the skip-expiry option is enabled. */
     @Test
     public void testExpiryMetadataIsSkipped() throws Exception {
-        conflictResolver = false;
-
         startClusters();
 
         IgniteCache<Integer, String> cache = src.createCache(new CacheConfiguration<Integer, String>("skip-expiry"))
@@ -340,8 +332,6 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
     /** */
     @Test
     public void testParallelReadersAndWriters() throws Exception {
-        conflictResolver = false;
-
         startClusters();
 
         int cacheCnt = 3;
@@ -457,7 +447,8 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         // This validates the thick-client conflict-version write path.
         assumeTrue(srcThick && destThick);
 
-        conflictResolver = false;
+        pluginProvider = null;
+
         startClusters();
 
         src.createCache(new CacheConfiguration<Integer, String>("versions")).put(1, "value");
@@ -523,7 +514,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
     public void testConflictResolverOnRepeatedMigration() throws Exception {
         assumeTrue(srcThick && destThick);
 
-        conflictResolver = true;
+        pluginProvider = TestConflictResolverPluginProvider::new;
 
         startClusters();
 
@@ -538,40 +529,35 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
 
         IgniteCache<Integer, Integer> destCache = dest.cache("migration-conflict");
 
-        assertEquals(Integer.valueOf(1), destCache.get(1));
+        assertEquals(1, (int)destCache.get(1));
 
         srcCache.put(1, 2);
         destCache.put(1, 3);
 
         migrate(srcThick, destThick, cfg);
 
-        assertEquals(Integer.valueOf(3), destCache.get(1));
+        assertEquals(3, (int)destCache.get(1));
     }
 
     /** Installs a conflict resolver with distinct source and destination data center IDs. */
     private static class TestConflictResolverPluginProvider extends AbstractTestPluginProvider {
-        /** Local data center ID. */
-        private final byte dcId;
-
-        /** */
-        private TestConflictResolverPluginProvider(byte dcId) {
-            this.dcId = dcId;
-        }
-
         /** {@inheritDoc} */
         @Override public String name() {
             return "TestConflictResolver";
         }
 
         /** {@inheritDoc} */
-        @Override public void start(PluginContext ctx) {
-            ((IgniteEx)ctx.grid()).context().cache().context().versions().dataCenterId(dcId);
-        }
-
-        /** {@inheritDoc} */
         @SuppressWarnings("unchecked")
         @Override public <T> T createComponent(PluginContext ctx, Class<T> cls) {
-            return cls == CacheConflictResolutionManager.class ? (T)new CdcConflictResolutionManager<>(dcId) : null;
+            return cls == CacheConflictResolutionManager.class ? (T)new CdcConflictResolutionManager<>(dcId(ctx.grid().name())) : null;
+        }
+
+        /**
+         * @param name Ignite name.
+         * @return Datacenter id.
+         */
+        private static byte dcId(String name) {
+            return name.startsWith(SRC) ? (byte)1 : (byte)2;
         }
     }
 

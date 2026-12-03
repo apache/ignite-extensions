@@ -24,7 +24,7 @@ import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.binary.BinaryContext;
 import org.apache.ignite.internal.binary.BinaryMetadata;
 import org.apache.ignite.util.migration.MigrationCategory;
-import org.apache.ignite.util.migration.MigrationDestination;
+import org.apache.ignite.util.migration.IgniteIgniteMigrationConsuner;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 
 /** Provides binary metadata migration by an {@link Ignite} client node. */
@@ -38,7 +38,7 @@ public class BinaryMetadataTransferrer extends AbstractCategoryTransferrer<Ignit
     }
 
     /** {@inheritDoc} */
-    @Override protected void doTransfer(MigrationDestination<?> dest) {
+    @Override protected void doTransfer(IgniteIgniteMigrationConsuner<?> dest) {
         BinaryContext bCtxFrom = origin.context().cacheObjects().binaryContext();
 
         for (BinaryType type : bCtxFrom.metadata()) {
