@@ -24,6 +24,7 @@ import org.apache.ignite.client.ClientCacheConfiguration;
 import org.apache.ignite.client.IgniteClient;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.configuration.ClientConfiguration;
+import org.apache.ignite.lang.IgniteCallable;
 import org.apache.ignite.util.migration.AbstractMigrationTest;
 import org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration;
 import org.junit.Test;
@@ -64,6 +65,11 @@ public class TypesMigrationTest extends AbstractMigrationTest {
         });
     }
 
+    /** {@inheritDoc} */
+    @Override protected boolean isMultiJvm() {
+        return true;
+    }
+
     /** Cache data is copied while explicit binary metadata and type mapping creation are disabled. */
     @Test
     public void testWithDisabledTypesMigration() throws Exception {
@@ -88,31 +94,23 @@ public class TypesMigrationTest extends AbstractMigrationTest {
     public void testDifferentlyCreatedCaches() throws Exception {
         startClusters();
 
-        createKnownCache();
-        createOtherCache();
-
-        migrate(srcThick, destThick, new IgniteToIgniteMigrationConfiguration());
-
-        assertMigratedCache(KNOWN_CACHE, KNOWN_DATA);
-        assertMigratedCache(OTHER_CACHE, OTHER_DATA);
-
-        for (int i = 0; i < CLUSTER_NODES; i++)
-            assertNotNull(grid(DEST + "-" + i).binary().type(CustomData.class.getName()));
-    }
-
-    /** Creates the first cache and typed value through an Ignite node. */
-    private void createKnownCache() {
         src.createCache(new CacheConfiguration<Integer, CustomData>(KNOWN_CACHE)).put(1, KNOWN_DATA);
-    }
 
-    /** Creates a cache and binary type through another thin client on the second source node. */
-    private void createOtherCache() {
         try (IgniteClient client = Ignition.startClient(
             new ClientConfiguration().setAddresses(thinAddress(SRC + "-1")))) {
             client.createCache(new ClientCacheConfiguration().setName(OTHER_CACHE));
 
             client.<Integer, OtherData>cache(OTHER_CACHE).put(1, OTHER_DATA);
         }
+
+        migrate(srcThick, destThick, new IgniteToIgniteMigrationConfiguration());
+
+        assertMigratedCache(KNOWN_CACHE, KNOWN_DATA);
+        assertMigratedCache(OTHER_CACHE, OTHER_DATA);
+
+        for (Boolean present : dest.compute(dest.cluster().forServers()).broadcast(
+            (IgniteCallable<Boolean>)() -> Ignition.localIgnite().binary().type(CustomData.class.getName()) != null))
+            assertTrue(present);
     }
 
     /** Verifies a migrated typed value and its type metadata. */

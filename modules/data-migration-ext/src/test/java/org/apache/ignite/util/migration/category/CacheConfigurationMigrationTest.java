@@ -27,6 +27,7 @@ import javax.cache.expiry.Duration;
 import javax.cache.expiry.ExpiryPolicy;
 import org.apache.ignite.IgniteCache;
 import org.apache.ignite.IgniteException;
+import org.apache.ignite.Ignition;
 import org.apache.ignite.cache.CacheAtomicityMode;
 import org.apache.ignite.cache.CacheExistsException;
 import org.apache.ignite.cache.CacheMode;
@@ -41,7 +42,10 @@ import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.processors.cache.DynamicCacheDescriptor;
 import org.apache.ignite.internal.processors.cache.GridCacheContext;
 import org.apache.ignite.internal.processors.cache.persistence.CacheDataRow;
+import org.apache.ignite.internal.processors.cache.version.GridCacheVersion;
 import org.apache.ignite.internal.processors.query.QueryEntityEx;
+import org.apache.ignite.internal.util.typedef.T2;
+import org.apache.ignite.lang.IgniteCallable;
 import org.apache.ignite.util.migration.AbstractMigrationTest;
 import org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration;
 import org.junit.Assume;
@@ -71,6 +75,11 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
             {true, false},
             {true, true}
         });
+    }
+
+    /** {@inheritDoc} */
+    @Override protected boolean isMultiJvm() {
+        return true;
     }
 
     /** */
@@ -119,6 +128,12 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
         src.createCache(new CacheConfiguration<Integer, String>("excluded").setGroupName("excluded")).put(2, "excluded");
         src.createCache(new CacheConfiguration<Integer, String>("standalone")).put(3, "standalone");
 
+        CustomData custom = new CustomData("included", 7, "London");
+
+        src.createCache(new CacheConfiguration<Integer, CustomData>("custom").setGroupName("included")).put(4, custom);
+
+        assertNull(dest.binary().type(CustomData.class.getName()));
+
         IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
 
         mCfg.getCacheMigration().setCacheGroupNames(List.of("included", "standalone"));
@@ -127,6 +142,10 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
         assertEquals("included", dest.cache("selected").get(1));
         assertEquals("standalone", dest.cache("standalone").get(3));
+
+        assertEquals(custom, dest.cache("custom").get(4));
+        assertNotNull(dest.binary().type(CustomData.class.getName()));
+
         assertNull(dest.cache("excluded"));
     }
 
@@ -261,9 +280,9 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
         cache.withExpiryPolicy(CreatedExpiryPolicy.factoryOf(new Duration(TimeUnit.MINUTES, 5)).create())
             .put(1, "value");
 
-        CacheDataRow srcRow = row(grid(src.affinity("testCache").mapKeyToNode(1)), "testCache", 1);
+        T2<Long, GridCacheVersion> srcRow = remoteRow(src, "testCache", 1);
 
-        assertTrue(srcRow.expireTime() > System.currentTimeMillis());
+        assertTrue(srcRow.get1() > System.currentTimeMillis());
 
         CacheConfiguration<Integer, String> srcCfg = cache.getConfiguration(CacheConfiguration.class);
 
@@ -282,17 +301,17 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
         CacheConfiguration<Integer, String> destCfg = migrated.getConfiguration(CacheConfiguration.class);
 
-        CacheDataRow destRow = row(grid(dest.affinity("testCache").mapKeyToNode(1)), "testCache", 1);
+        T2<Long, GridCacheVersion> destRow = remoteRow(dest, "testCache", 1);
 
         assertEquals("value", migrated.get(1));
 
         ExpiryPolicy destExpiry = destCfg.getExpiryPolicyFactory().create();
 
         assertTrue(destExpiry.getExpiryForCreation().isEternal());
-        assertEquals(0, destRow.expireTime());
+        assertEquals(0L, (long)destRow.get1());
 
         if (srcThick)
-            assertFalse(srcRow.version().conflictVersion().equals(destRow.version().conflictVersion()));
+            assertFalse(srcRow.get2().equals(destRow.get2()));
     }
 
     /** */
@@ -493,6 +512,16 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
         dest.context().distributedMetastorage().iterate("ignite.internal.sql.view.", (key, val) -> views.incrementAndGet());
 
         assertEquals(0, views.get());
+    }
+
+    /** Reads expiration and conflict version on the primary server. */
+    private static T2<Long, GridCacheVersion> remoteRow(IgniteEx node, String cacheName, Object key) {
+        return node.compute(node.cluster().forNode(node.affinity(cacheName).mapKeyToNode(key)))
+            .call((IgniteCallable<T2<Long, GridCacheVersion>>)() -> {
+                CacheDataRow row = row((IgniteEx)Ignition.localIgnite(), cacheName, key);
+
+                return new T2<>(row.expireTime(), row.version().conflictVersion());
+            });
     }
 
     /** Reads a cache row while holding the checkpoint lock. */
