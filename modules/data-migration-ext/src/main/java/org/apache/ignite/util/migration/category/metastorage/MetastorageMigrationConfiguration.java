@@ -28,7 +28,7 @@ public class MetastorageMigrationConfiguration {
     private final List<MetastorageKeyFilter> filters = new ArrayList<>();
 
     /**
-     * Adds a key filter that skips entries by key name or prefix, applied after the default filter.
+     * Adds a records filter.
      *
      * @param filter Key filter to apply.
      * @return {@code this} for chaining.
@@ -39,12 +39,12 @@ public class MetastorageMigrationConfiguration {
         return this;
     }
 
-    /** @return Configured key filters, in the order they were added. */
+    /** @return Records filters.. */
     public List<MetastorageKeyFilter> filters() {
         return Collections.unmodifiableList(filters);
     }
 
-    /** @param filters Configured key filters, replacing any previously set filters. */
+    /** @param filters Records filters. */
     public void setFilters(List<MetastorageKeyFilter> filters) {
         this.filters.clear();
 

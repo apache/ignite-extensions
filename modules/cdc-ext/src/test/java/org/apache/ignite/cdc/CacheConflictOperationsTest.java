@@ -17,6 +17,10 @@
 
 package org.apache.ignite.cdc;
 
+import java.io.Externalizable;
+import java.io.IOException;
+import java.io.ObjectInput;
+import java.io.ObjectOutput;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -272,6 +276,92 @@ public class CacheConflictOperationsTest extends GridCommonAbstractTest {
         checkResolverFailed(conflictResolveField() != null ? 2 : 3);
     }
 
+    /** Tests that updates with unreadable old or new values are rejected. */
+    @Test
+    public void testUnreadableValue() throws Exception {
+        Assume.assumeTrue("Should run with enabled field", conflictResolveField() != null);
+
+        cachex = cachex.keepBinary();
+
+        IgniteCache<Object, Object> cache = client.cache(DEFAULT_CACHE_NAME).withKeepBinary();
+
+        int failed = 0;
+
+        for (boolean unreadableOld : new boolean[] {false, true}) {
+            String key = key("UnreadableValue" + unreadableOld, otherClusterId);
+
+            LogListener lsnr = LogListener.matches(
+                "Error during field-based conflicts resolving [key=" + key + ", field=" + conflictResolveField() + "]")
+                .andMatches("Emulated absent class")
+                .build();
+
+            listeningLog.registerListener(lsnr);
+
+            cache.put(key, unreadableOld ? new UnreadableValue(1) : "old");
+
+            CacheEntry<?, ?> oldEntry = cache.getEntry(key);
+
+            UnreadableValue.failRead = true;
+
+            try {
+                putConflictRaw(key, unreadableOld ? "new" : new UnreadableValue(2),
+                    new GridCacheVersion(1, 1, 1, otherClusterId));
+            }
+            finally {
+                UnreadableValue.failRead = false;
+            }
+
+            assertTrue(lsnr.check());
+
+            CacheEntry<?, ?> actual = cache.getEntry(key);
+
+            if (unreadableOld)
+                assertEquals(((UnreadableValue)oldEntry.getValue()).reqId, ((UnreadableValue)actual.getValue()).reqId);
+            else
+                assertEquals(oldEntry.getValue(), actual.getValue());
+
+            assertEquals(oldEntry.version(), actual.version());
+
+            checkResolverFailed(++failed);
+        }
+    }
+
+    /**
+     * Tests that cross-cluster conflict resolution handles an unreadable value without error when the resolve field
+     * is not enabled. Uses keepBinary to match the cache projection used by CDC appliers.
+     */
+    @Test
+    public void testUnreadableValueFieldDisabled() throws Exception {
+        Assume.assumeTrue("Should not run with enabled field", conflictResolveField() == null);
+
+        cachex = cachex.keepBinary();
+
+        IgniteCache<Object, Object> cache = client.cache(DEFAULT_CACHE_NAME).withKeepBinary();
+
+        String key = key("UnreadableValueFieldDisabled", otherClusterId);
+
+        cache.put(key, "old");
+
+        CacheEntry<?, ?> oldEntry = cache.getEntry(key);
+        UnreadableValue newVal = new UnreadableValue(1);
+
+        UnreadableValue.failRead = true;
+
+        try {
+            putConflictRaw(key, newVal, new GridCacheVersion(1, 1, 1, otherClusterId));
+        }
+        finally {
+            UnreadableValue.failRead = false;
+        }
+
+        CacheEntry<?, ?> actual = cache.getEntry(key);
+
+        assertEquals(oldEntry.getValue(), actual.getValue());
+        assertEquals(oldEntry.version(), actual.version());
+
+        checkResolverFailed(1);
+    }
+
     /** Tests which outcomes of the field-based resolving are counted as a resolve failure. */
     @Test
     public void testUpdateConflictResolveByField() throws Exception {
@@ -471,6 +561,14 @@ public class CacheConflictOperationsTest extends GridCommonAbstractTest {
         }
     }
 
+    /** Puts a conflict entry without reading the old value. */
+    private void putConflictRaw(Object key, Object val, GridCacheVersion ver) throws IgniteCheckedException {
+        cachex.putAllConflict(singletonMap(
+            cachex.context().toCacheKeyObject(key),
+            new GridCacheDrInfo(cachex.context().toCacheObject(val), ver)
+        ));
+    }
+
     /** */
     private void remove(String key) {
         assertTrue(cache.containsKey(key));
@@ -517,5 +615,36 @@ public class CacheConflictOperationsTest extends GridCommonAbstractTest {
     private void checkResolverFailed(long expVal) {
         assertEquals(expVal, ign.context().metric().registry(cacheMetricsRegistryName(DEFAULT_CACHE_NAME, false))
             .<LongMetric>findMetric("ConflictResolverFailedCount").value());
+    }
+
+    /** Serialized by OptimizedMarshaller, can't be read on the server while {@code failRead} is set. */
+    public static class UnreadableValue implements Externalizable {
+        /** */
+        static volatile boolean failRead;
+
+        /** */
+        long reqId;
+
+        /** */
+        public UnreadableValue() {
+        }
+
+        /** */
+        public UnreadableValue(long reqId) {
+            this.reqId = reqId;
+        }
+
+        /** {@inheritDoc} */
+        @Override public void writeExternal(ObjectOutput out) throws IOException {
+            out.writeLong(reqId);
+        }
+
+        /** {@inheritDoc} */
+        @Override public void readExternal(ObjectInput in) throws IOException, ClassNotFoundException {
+            if (failRead)
+                throw new ClassNotFoundException("Emulated absent class");
+
+            reqId = in.readLong();
+        }
     }
 }

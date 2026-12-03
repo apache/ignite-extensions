@@ -29,7 +29,7 @@ import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.MigrationDestination;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 
-/** Transfers binary metadata available to a thin-client source. */
+/** Transfers binary metadata with a thin-client source. */
 public class ThinClientBinaryMetadataTransferrer extends AbstractCategoryTransferrer<IgniteClient, BinaryMetadata> {
     /** Binary type IDs accepted at the destination by this transfer. */
     private final Set<Integer> transferredTypeIds = ConcurrentHashMap.newKeySet();

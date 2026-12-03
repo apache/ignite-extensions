@@ -27,7 +27,7 @@ import org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration;
 import org.apache.ignite.util.migration.AbstractMigrationTest;
 import org.junit.Test;
 
-/** Cluster-to-cluster data-structure value migration tests. */
+/** */
 public class DataStructuresMigrationTest extends AbstractMigrationTest {
     /** */
     @Test
@@ -53,6 +53,7 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
         startClusters();
 
         src.atomicLong("counter", 42, true);
+
         src.createCache(new CacheConfiguration<Integer, String>("user-cache")).put(1, "value");
 
         IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
@@ -72,6 +73,7 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
         startClusters();
 
         IgniteLock lock = src.reentrantLock("lock", true, true, true);
+
         lock.lock();
 
         IgniteToIgniteMigrationConfiguration lockCfg = new IgniteToIgniteMigrationConfiguration();
@@ -82,6 +84,7 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
         IgniteLock destLock = dest.reentrantLock("lock", true, true, false);
 
         assertTrue(destLock.tryLock());
+
         destLock.unlock();
 
         lock.unlock();
@@ -98,6 +101,7 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
         src.countDownLatch("latch", 3, false, true).countDown();
 
         IgniteSemaphore semaphore = src.semaphore("semaphore", 4, true, true);
+
         semaphore.acquire(2);
 
         src.reentrantLock("lock", true, true, true);
@@ -105,6 +109,7 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
         IgniteSet<String> set = src.set("set", new CollectionConfiguration().setBackups(1));
 
         IgniteQueue<String> queue = src.queue("queue", 10, new CollectionConfiguration().setBackups(1));
+
         set.add("item");
         queue.add("first");
         queue.add("second");
@@ -132,7 +137,9 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
         assertEquals(4, dest.semaphore("semaphore", 0, true, false).availablePermits());
 
         IgniteLock lock = dest.reentrantLock("lock", true, true, false);
+
         assertTrue(lock.tryLock());
+
         lock.unlock();
 
         assertTrue(dest.set("set", null).contains("item"));

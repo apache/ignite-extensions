@@ -19,12 +19,12 @@
        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
        xsi:schemaLocation="http://www.springframework.org/schema/beans https://www.springframework.org/schema/beans/spring-beans.xsd">
 
-    <bean id="migration.cfg"
-          class="org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration">
+    <bean id="migration.cfg" class="org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration">
         <property name="noBinaryMetadataCreate" value="true"/>
         <property name="noMappingsCreate" value="true"/>
 
         <property name="cacheMigration.moveDataStructures" value="false"/>
+
         <property name="cacheMigration.cacheGroupNames">
             <list>
                 <value>grp1</value>

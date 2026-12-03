@@ -25,10 +25,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.function.Predicate;
 
-/**
- * Skips metastorage entries whose key matches a configured name or starts with a configured prefix.
- * Matching is case-insensitive.
- */
+/** Filters metastorage values. */
 public final class MetastorageKeyFilter implements Predicate<String> {
     /** */
     private final Set<String> keysToSkip;

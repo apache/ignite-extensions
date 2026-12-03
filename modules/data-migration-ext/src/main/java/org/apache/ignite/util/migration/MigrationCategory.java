@@ -17,15 +17,15 @@
 
 package org.apache.ignite.util.migration;
 
-/** Categories of entities transferred between migration endpoints. Category IDs are stable and must never be reused. */
+/** Categories of entities transferred between migration endpoints. */
 public enum MigrationCategory {
-    /** Fallback category for custom or not-yet-classified migration data. */
+    /** Custom or not-yet-classified migration data. */
     OTHER(0),
 
-    /** Binary type definitions and schemas. */
+    /** Binary type definitions. */
     BINARY_METADATA(1),
 
-    /** Platform-specific type ID to name mappings. */
+    /** Type ID to name mappings. */
     TYPE_MAPPING(2),
 
     /** Cache and SQL cache definitions. */
@@ -34,14 +34,14 @@ public enum MigrationCategory {
     /** Distributed metastorage entries. */
     METASTORAGE_ENTRY(4),
 
-    /** Cache records, including their key, value and available entry metadata. */
+    /** Cache records, including available entry metadata. */
     CACHE_ENTRY(5);
 
-    /** Stable category ID for serialization and compatibility. */
+    /** Category ID. */
     private final short id;
 
     /**
-     * @param id Stable category ID. New categories must use IDs greater than all existing categories.
+     * @param id Stable category ID.
      */
     MigrationCategory(int id) {
         this.id = (short)id;

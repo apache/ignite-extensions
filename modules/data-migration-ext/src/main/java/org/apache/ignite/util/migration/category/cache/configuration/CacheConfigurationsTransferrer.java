@@ -26,11 +26,11 @@ import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.processors.cache.CacheType;
 import org.apache.ignite.internal.processors.cache.DynamicCacheDescriptor;
 
-/** Transfers user-cache configurations to a thick-client destination. */
+/** Transfers cache configurations with a thick-client source. */
 public class CacheConfigurationsTransferrer extends AbstractCacheConfigurationsTransferrer<IgniteEx> {
     /**
      * @param src Connected source node.
-     * @param cfg Cache migration settings.
+     * @param cfg Migration settings.
      * @param log Logger.
      */
     public CacheConfigurationsTransferrer(IgniteEx src, CacheMigrationConfiguration cfg, IgniteLogger log) {

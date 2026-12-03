@@ -34,7 +34,7 @@ public class CacheConfigurationMigrationEntity {
     /** Ignite cache type, such as a user cache or a data structures cache. */
     private final CacheType type;
 
-    /** Whether an existing destination cache is accepted instead of failing. */
+    /** Flag to create cache if doesn't exist on the destination. */
     private final boolean createCacheIfNotExists;
 
     /**

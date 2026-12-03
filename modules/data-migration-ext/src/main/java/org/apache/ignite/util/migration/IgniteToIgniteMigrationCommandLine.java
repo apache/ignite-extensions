@@ -48,14 +48,14 @@ import static org.apache.ignite.internal.IgniteVersionUtils.COPYRIGHT;
 import static org.apache.ignite.internal.IgniteVersionUtils.VER;
 import static org.apache.ignite.startup.cmdline.CommandLineStartup.isHelp;
 
-/** Command-line entry point. */
+/** Command-line application entry point. */
 public class IgniteToIgniteMigrationCommandLine {
     /** Whether startup banner output is suppressed. */
     private static final boolean QUIET = IgniteSystemProperties.getBoolean(IgniteSystemProperties.IGNITE_QUIET);
 
     /** Boolean switches. */
     private static final Set<String> FLAGS = new HashSet<>(Arrays.asList(
-        "no-cache-create", "create-cache-if-not-exists", "no-binary-metdata-create",
+        "no-cache-create", "create-cache-if-not-exists", "no-binary-metadata-create",
         "no-mappings-create", "skip-expire-time", "skip-cdc-info", "use-data-streamer",
         "allow-overwrite"));
 
@@ -73,18 +73,12 @@ public class IgniteToIgniteMigrationCommandLine {
         "move-data-structures", "per-node-buffer-size", "per-node-parallel-operations", "per-thread-buffer-size",
         "timeout", "auto-flush-frequency"));
 
-    /**
-     * Main entry point.
-     * @param args Command line arguments.
-     */
+    /** */
     public static void main(String[] args) {
         System.exit(run(args));
     }
 
-    /**
-     * @param args Command line arguments.
-     * @return Process exit code.
-     */
+    /** */
     public static int run(String... args) {
         if (args.length == 1 && (isHelp(args[0]) || "--help".equals(args[0]))) {
             usage();
@@ -194,7 +188,7 @@ public class IgniteToIgniteMigrationCommandLine {
         }
     }
 
-    /** Parses and validates arguments before any cluster connection or Spring bean is created. */
+    /** */
     static Map<String, String> parse(String... args) {
         Map<String, String> res = new LinkedHashMap<>();
 
@@ -248,7 +242,7 @@ public class IgniteToIgniteMigrationCommandLine {
     static IgniteToIgniteMigrationConfiguration configuration(Map<String, String> options) {
         IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
 
-        mCfg.setNoBinaryMetadataCreate(options.containsKey("no-binary-metdata-create"));
+        mCfg.setNoBinaryMetadataCreate(options.containsKey("no-binary-metadata-create"));
         mCfg.setNoMappingsCreate(options.containsKey("no-mappings-create"));
 
         CacheMigrationConfiguration cmCfg = mCfg.getCacheMigration();
@@ -493,14 +487,14 @@ public class IgniteToIgniteMigrationCommandLine {
     }
 
     /**
-     * Overlays CLI-specified values onto an XML-loaded configuration. Only flags explicitly present
-     * in the command line override XML values; defaults in {@link #configuration(Map)} do not.
+     * Overlays CLI-specified values onto an XML-loaded configuration. Only flags explicitly present in the command line
+     * override XML values.
      */
     static void merge(
         IgniteToIgniteMigrationConfiguration target,
         IgniteToIgniteMigrationConfiguration xml, Map<String, String> options
     ) {
-        if (!options.containsKey("no-binary-metdata-create"))
+        if (!options.containsKey("no-binary-metadata-create"))
             target.setNoBinaryMetadataCreate(xml.noBinaryMetadataCreate());
 
         if (!options.containsKey("no-mappings-create"))
@@ -572,7 +566,7 @@ public class IgniteToIgniteMigrationCommandLine {
             "         --cache-group-names group1,group2 --batch-size N --read-threads N --write-threads N",
             "         --read-limit-in-sec N --write-limit-in-sec N --queue-capacity N",
             "         --no-cache-create | --create-cache-if-not-exists",
-            "         --no-binary-metdata-create --no-mappings-create --skip-expire-time",
+            "         --no-binary-metadata-create --no-mappings-create --skip-expire-time",
             "         --skip-cdc-info",
             "         --move-data-structures true|false",
             "         --use-data-streamer [--allow-overwrite] [--per-node-buffer-size N]",

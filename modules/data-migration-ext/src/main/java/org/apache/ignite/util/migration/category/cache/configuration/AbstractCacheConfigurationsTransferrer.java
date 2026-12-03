@@ -34,18 +34,18 @@ import org.apache.ignite.util.migration.MigrationDestination;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 
 /**
- * Transfers cache configurations to the destination.
+ * Base class for transferring cache configurations to the destination.
  *
  * @param <SRC> Type of the connection used to read from the source cluster.
  */
 public abstract class AbstractCacheConfigurationsTransferrer<SRC> extends AbstractCategoryTransferrer<SRC, CacheConfigurationMigrationEntity> {
-    /** Cache migration settings. */
+    /** Cache configurations migration settings. */
     protected final CacheMigrationConfiguration mCfg;
 
     /** Whether this transferrer handles user caches. {@code False} selects data-structure caches. */
     private final boolean userCache;
 
-    /** Prepared cache definitions. */
+    /** Prepared cache configurations entities to migrate. */
     private List<CacheConfigurationMigrationEntity> cacheCfgs = Collections.emptyList();
 
     /**
@@ -73,8 +73,8 @@ public abstract class AbstractCacheConfigurationsTransferrer<SRC> extends Abstra
     /** @return Source cache definitions. */
     protected abstract Collection<CacheConfigurationMigrationEntity> sourceCaches();
 
-    /** {@inheritDoc} */
-    @Override protected void doTransfer(MigrationDestination<?> dest) {
+    /** Prepares selected cache definitions and destination names without transferring them. */
+    public void prepare() {
         cacheCfgs = new ArrayList<>();
 
         Set<String> dstNames = new HashSet<>();
@@ -84,7 +84,7 @@ public abstract class AbstractCacheConfigurationsTransferrer<SRC> extends Abstra
                 continue;
 
             if (!mCfg.includes(item.configuration())) {
-                info("Skipped cache [sourceName='" + item.sourceName() + "', reason='cache group filter'].");
+                info("Skipped cache [sourceName='" + item.sourceName() + "', reason='cache or cache group filter'].");
 
                 continue;
             }
@@ -97,9 +97,6 @@ public abstract class AbstractCacheConfigurationsTransferrer<SRC> extends Abstra
                 continue;
             }
 
-            if (cacheCfg.getName() == null || cacheCfg.getName().isEmpty() || !dstNames.add(cacheCfg.getName()))
-                throw new IgniteException("Invalid or duplicate transformed cache name [cache='" + cacheCfg.getName() + "'].");
-
             cacheCfgs.add(new CacheConfigurationMigrationEntity(
                 item.sourceName(),
                 cacheCfg,
@@ -108,6 +105,11 @@ public abstract class AbstractCacheConfigurationsTransferrer<SRC> extends Abstra
                 mCfg.createCacheIfNotExists()
             ));
         }
+    }
+
+    /** {@inheritDoc} */
+    @Override protected void doTransfer(MigrationDestination<?> dest) {
+        prepare();
 
         if (cacheCfgs.isEmpty()) {
             info("No caches selected for cache configuration migration.");
@@ -116,7 +118,7 @@ public abstract class AbstractCacheConfigurationsTransferrer<SRC> extends Abstra
         }
 
         if (mCfg.noCacheCreate()) {
-            info("Cache configuration transfer is disabled; selected cache mappings are prepared for data transfer.");
+            info("Cache configuration transfer is disabled.");
 
             return;
         }
@@ -125,7 +127,7 @@ public abstract class AbstractCacheConfigurationsTransferrer<SRC> extends Abstra
 
         for (CacheConfigurationMigrationEntity cCfg : cacheCfgs) {
             info("Transferred cache configuration [sourceName='" + cCfg.sourceName() + "', destinationName='" +
-                cCfg.configuration().getName() + "', sql=" + cCfg.sql() + ", configuration=" + cCfg.configuration() + "].");
+                cCfg.configuration().getName() + ", configuration=" + cCfg.configuration() + "].");
         }
     }
 }

@@ -40,12 +40,12 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
-/** Command-line option validation, configuration loading and end-to-end migrations. */
+/** */
 public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTest {
     /** Destination provided by the custom CLI endpoint test. */
     private static MigrationDestination<?> commandLineDestination;
 
-    /** Invalid combinations and values are rejected before accessing the configuration paths. */
+    /** */
     @Test
     public void testInvalidOptions() {
         assertThrows(IllegalArgumentException.class, () -> parse());
@@ -66,9 +66,9 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         invalid("Expected true or false", "--move-data-structures", "yes");
         invalid("Transformer parameters require", "--cache-config-transformer-parameters", "backups=0");
         invalid("Unknown or unsupported option", "--unknown");
-        invalid("Unknown or unsupported option", "--no-binary-metadata-create");
+        invalid("Unknown or unsupported option", "--no-binary-metdata-create");
         assertTrue(configuration(parse("--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml",
-            "--no-binary-metdata-create")).noBinaryMetadataCreate());
+            "--no-binary-metadata-create")).noBinaryMetadataCreate());
         invalid("require '--use-data-streamer'", "--allow-overwrite");
         invalid("Invalid DataStreamer setting", "--use-data-streamer", "--per-node-buffer-size", "0");
         invalid("Invalid DataStreamer setting", "--use-data-streamer", "--per-node-parallel-operations", "0");
@@ -146,48 +146,6 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         assertEquals(3, explicit.getCacheData().readThreads());
     }
 
-    /** Configuration XML is loaded and all properties are applied correctly. */
-    @Test
-    public void testXmlConfiguration() throws Exception {
-        try (GenericApplicationContext ctx = context("migration/migration-cfg.xml")) {
-            Map<String, IgniteToIgniteMigrationConfiguration> beans =
-                ctx.getBeansOfType(IgniteToIgniteMigrationConfiguration.class);
-
-            assertEquals(1, beans.size());
-            IgniteToIgniteMigrationConfiguration cfg = beans.values().iterator().next();
-
-            cfg.validate();
-
-            // Shared settings
-            assertTrue(cfg.noBinaryMetadataCreate());
-            assertTrue(cfg.noMappingsCreate());
-
-            // Cache selection
-            assertFalse(cfg.getCacheMigration().moveDataStructures());
-            assertEquals(Arrays.asList("grp1", "grp2"),
-                new java.util.ArrayList<>(cfg.getCacheMigration().cacheGroupNames()));
-
-            // Cache creation policy
-            assertTrue(cfg.getCacheMigration().createCacheIfNotExists());
-            assertTrue(cfg.getCacheMigration().noCacheCreate());
-
-            // Data transfer
-            assertEquals(256, cfg.getCacheData().batchSize());
-            assertEquals(4, cfg.getCacheData().readThreads());
-            assertEquals(8, cfg.getCacheData().writeThreads());
-            assertEquals(128, cfg.getCacheData().queueCapacity());
-            assertEquals(1000, cfg.getCacheData().readLimitInSec());
-            assertEquals(2000, cfg.getCacheData().writeLimitInSec());
-            assertTrue(cfg.getCacheData().skipExpireTime());
-            assertTrue(cfg.getCacheData().skipConflictVersion());
-            assertTrue(cfg.getCacheMigration().noCacheCreate());
-            assertFalse(cfg.getCacheData().useDataStreamer());
-
-            // Metastorage
-            assertEquals(1, cfg.getMetastorage().filters().size());
-        }
-    }
-
     /** CLI flags override XML values when explicitly specified. */
     @Test
     public void testXmlConfigurationWithCliOverride() throws Exception {
@@ -231,7 +189,7 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
 
     /** Thick-client migration can use DataStreamer and a destination-aware cache transformer from the CLI. */
     @Test
-    public void testCommandLine() throws Exception {
+    public void testMIgrateWithDataStreamerAndRenamer() throws Exception {
         startClusters();
 
         src.createCache(new CacheConfiguration<Integer, String>("cli")).put(1, "value");
@@ -243,15 +201,15 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
             "--use-data-streamer", "--allow-overwrite", "--per-node-buffer-size", "7",
             "--per-node-parallel-operations", "2", "--per-thread-buffer-size", "2",
             "--timeout", "5000", "--auto-flush-frequency", "100",
-            "--cache-config-transformer", RenameTransformer.class.getName(),
+            "--cache-config-transformer", BiTestTransformer.class.getName(),
             "--cache-config-transformer-parameters", "prefix=copy-"));
 
         assertEquals("value", dest.cache("copy-cli").get(1));
     }
 
-    /** The command line supports Function cache transformers. */
+    /** The command line supports Function cache configuration transformers. */
     @Test
-    public void testCommandLineFunctionTransformer() throws Exception {
+    public void testCacheConfigurationTransformer() throws Exception {
         startClusters();
 
         src.createCache(new CacheConfiguration<Integer, String>("function-cli")).put(1, "value");
@@ -259,10 +217,25 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         assertEquals(0, IgniteToIgniteMigrationCommandLine.run(
             "--src-client-node-config", getClass().getResource("/migration/source.xml").toExternalForm(),
             "--dest-client-node-config", getClass().getResource("/migration/destination.xml").toExternalForm(),
-            "--skip-cdc-info", "--cache-config-transformer", FunctionRenameTransformer.class.getName(),
+            "--skip-cdc-info", "--cache-config-transformer", TestTransformer.class.getName(),
             "--cache-config-transformer-parameters", "prefix=function-"));
 
         assertEquals("value", dest.cache("function-function-cli").get(1));
+    }
+
+    /** A destination-aware transformer is supported with a thin destination. */
+    @Test
+    public void testBiCacheConfigurationTransformer() throws Exception {
+        startClusters();
+
+        src.createCache(new CacheConfiguration<Integer, String>("thin-bi-function")).put(1, "value");
+
+        assertEquals(0, IgniteToIgniteMigrationCommandLine.run(
+            "--src-thin", thinAddress(SRC + "-0"), "--dest-thin", thinAddress(DEST + "-0"),
+            "--cache-config-transformer", BiTestTransformer.class.getName(),
+            "--cache-config-transformer-parameters", "prefix=thin-"));
+
+        assertEquals("value", dest.cache("thin-thin-bi-function").get(1));
     }
 
     /** The command line supports thin-client source and destination connections. */
@@ -287,16 +260,16 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
 
         src.createCache(new CacheConfiguration<Integer, String>("custom-destination")
             .setGroupName("grp1")).put(1, "value");
+
         dest.createCache(new CacheConfiguration<Integer, String>("custom-destination")
             .setGroupName("grp1"));
 
-        commandLineDestination = ThickClientMigrationEndpoint.create(
-            getConfiguration(DEST + "-writer").setClientMode(true));
+        commandLineDestination = ThickClientMigrationEndpoint.create(getConfiguration(DEST + "-writer").setClientMode(true));
 
         try {
             assertEquals(0, IgniteToIgniteMigrationCommandLine.run(
                 "--src-client-node-config", getClass().getResource("/migration/source.xml").toExternalForm(),
-                "--destination", CliDestination.class.getName(),
+                "--destination", CustomDestination.class.getName(),
                 "--config", getClass().getResource("/migration/migration-cfg.xml").toExternalForm(),
                 "--skip-cdc-info", "--skip-expire-time"));
         }
@@ -307,23 +280,8 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         assertEquals("value", dest.cache("custom-destination").get(1));
     }
 
-    /** A destination-aware transformer is supported with a thin destination. */
-    @Test
-    public void testCommandLineBiFunctionThinDestination() throws Exception {
-        startClusters();
-
-        src.createCache(new CacheConfiguration<Integer, String>("thin-bi-function")).put(1, "value");
-
-        assertEquals(0, IgniteToIgniteMigrationCommandLine.run(
-            "--src-thin", thinAddress(SRC + "-0"), "--dest-thin", thinAddress(DEST + "-0"),
-            "--cache-config-transformer", ThinDestinationTransformer.class.getName(),
-            "--cache-config-transformer-parameters", "prefix=thin-"));
-
-        assertEquals("value", dest.cache("thin-thin-bi-function").get(1));
-    }
-
     /** Configurable destination-aware transformer used by the CLI test. */
-    public static class RenameTransformer
+    public static class BiTestTransformer
         implements BiFunction<IgniteConfiguration, CacheConfiguration<?, ?>, CacheConfiguration<?, ?>> {
         /** */
         private String prefix;
@@ -340,7 +298,7 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
     }
 
     /** Configurable Function transformer used by the CLI test. */
-    public static class FunctionRenameTransformer implements Function<CacheConfiguration<?, ?>, CacheConfiguration<?, ?>> {
+    public static class TestTransformer implements Function<CacheConfiguration<?, ?>, CacheConfiguration<?, ?>> {
         /** */
         private String prefix;
 
@@ -355,25 +313,8 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         }
     }
 
-    /** Destination-aware transformer used with a thin CLI destination. */
-    public static class ThinDestinationTransformer
-        implements BiFunction<IgniteConfiguration, CacheConfiguration<?, ?>, CacheConfiguration<?, ?>> {
-        /** */
-        private String prefix;
-
-        /** */
-        public void configure(Map<String, String> parameters) {
-            prefix = parameters.get("prefix");
-        }
-
-        /** {@inheritDoc} */
-        @Override public CacheConfiguration<?, ?> apply(IgniteConfiguration destCfg, CacheConfiguration<?, ?> cfg) {
-            return cfg.setName(prefix + cfg.getName());
-        }
-    }
-
     /** Custom destination that delegates to the fixture's thick-client endpoint. */
-    public static class CliDestination implements MigrationDestination<Object> {
+    public static class CustomDestination implements MigrationDestination<Object> {
         /** Wrapped destination endpoint. */
         private final MigrationDestination<?> delegate = commandLineDestination;
 

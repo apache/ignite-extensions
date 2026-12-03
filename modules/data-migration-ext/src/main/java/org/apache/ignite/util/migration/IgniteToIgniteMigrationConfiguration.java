@@ -43,11 +43,10 @@ public class IgniteToIgniteMigrationConfiguration {
     /** Logger. */
     private IgniteLogger log = new JavaLogger();
 
-    /**
-     * Validates shared and all category settings before either connection is opened.
-     */
+    /** Validates shared and all category settings before either connection is opened. */
     public void validate() {
         cacheMigration.validate();
+
         cacheData.validate();
     }
 
@@ -56,9 +55,7 @@ public class IgniteToIgniteMigrationConfiguration {
         return noBinaryMetadataCreate;
     }
 
-    /**
-     * @param val Whether to skip explicit binary metadata registration.
-     */
+    /** @param val Whether to skip explicit binary metadata registration. */
     public void setNoBinaryMetadataCreate(boolean val) {
         noBinaryMetadataCreate = val;
     }
@@ -73,9 +70,7 @@ public class IgniteToIgniteMigrationConfiguration {
         return log;
     }
 
-    /**
-     * @param log Logger.
-     */
+    /** @param log Logger. */
     public IgniteToIgniteMigrationConfiguration logger(IgniteLogger log) {
         this.log = log;
 

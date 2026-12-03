@@ -30,11 +30,7 @@ import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.MigrationDestination;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 
-/**
- * Transfers distributed metastorage entries. The portability filter excludes the cluster identity,
- * graceful-stop node IDs, and SQL views when the destination has no SQL schema. Configured key
- * filters can additionally skip entries.
- */
+/** Transfers distributed metastorage entries. */
 public class MetastorageTransferrer extends AbstractCategoryTransferrer<IgniteEx, T2<String, Serializable>> {
     /** */
     private static final String VIEW_PREFIX = "ignite.internal.sql.view.";
@@ -72,6 +68,7 @@ public class MetastorageTransferrer extends AbstractCategoryTransferrer<IgniteEx
     /** {@inheritDoc} */
     @Override protected void doTransfer(MigrationDestination<?> dest) {
         List<MetastorageKeyFilter> filters = mCfg.filters();
+
         try {
             origin.context().distributedMetastorage().iterate("", (key, val) -> {
                 if (!portable(key) || filters.stream().anyMatch(filter -> filter.test(key))) {

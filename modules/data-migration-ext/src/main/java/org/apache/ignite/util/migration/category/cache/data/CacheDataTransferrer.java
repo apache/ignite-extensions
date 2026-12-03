@@ -49,9 +49,9 @@ import org.apache.ignite.util.migration.category.cache.configuration.CacheConfig
 
 import static org.apache.ignite.internal.processors.cache.query.GridCacheQueryType.SCAN;
 
-/** Transfers user-cache records through partition readers and a bounded queue of write batches. */
+/** */
 public class CacheDataTransferrer extends AbstractCacheDataTransferrer<IgniteEx> {
-    /** Partitions not yet assigned to a reader; consumed round-robin by primary node. */
+    /** Partitions not yet assigned to a reader. */
     private final ConcurrentLinkedQueue<T2<String, Integer>> partitionsToRead = new ConcurrentLinkedQueue<>();
 
     /** Total source partitions selected for transfer. */
@@ -61,9 +61,9 @@ public class CacheDataTransferrer extends AbstractCacheDataTransferrer<IgniteEx>
     private final AtomicInteger completed = new AtomicInteger();
 
     /**
-     * @param src Connected thick source.
+     * @param src Connected source.
      * @param log Logger.
-     * @param cfg Data transfer knobs.
+     * @param cfg Migration configuration[.
      * @param preparedCaches Selected cache configurations.
      */
     public CacheDataTransferrer(
@@ -96,20 +96,17 @@ public class CacheDataTransferrer extends AbstractCacheDataTransferrer<IgniteEx>
         List<T2<String, Integer>> parts = partitions(origin, cacheNameMap.keySet());
 
         partitionsToRead.addAll(parts);
+
         partsCnt = parts.size();
     }
 
     /** {@inheritDoc} */
-    @Override protected void submitReadTasks(
-        ExecutorService exec,
-        int readThreads,
-        MigrationDestination<?> dest
-    ) {
+    @Override protected void submitReadTasks(ExecutorService exec, int readThreads, MigrationDestination<?> dest) {
         for (int i = 0; i < readThreads; i++)
             submitWorker(exec, this::read);
     }
 
-    /** Reads partitions from the shared queue until it is exhausted. */
+    /**[х */
     private Void read() throws InterruptedException {
         try {
             T2<String, Integer> task;
@@ -128,17 +125,17 @@ public class CacheDataTransferrer extends AbstractCacheDataTransferrer<IgniteEx>
         }
     }
 
-    /** Scans one partition into the bounded writer queue. */
+    /** */
     private void readPartition(T2<String, Integer> cacheAndPart) throws InterruptedException {
         long start = System.nanoTime();
 
         String cache = cacheAndPart.get1();
         int part = cacheAndPart.get2();
-
         long cnt = 0;
 
         String destCache = cacheNameMap.get(cache);
-        CacheMigrationBatch batch = newEntryBatch(destCache);
+
+        CacheMigrationBatch batch = new CacheMigrationBatch(destCache, mCfg.batchSize());
 
         info("Reading partition [cache='" + cache + "', partition=" + part + "].");
 
@@ -174,10 +171,7 @@ public class CacheDataTransferrer extends AbstractCacheDataTransferrer<IgniteEx>
             ", completed=" + completed.incrementAndGet() + ", total=" + partsCnt + "].");
     }
 
-    /**
-     * Partitions interleaved round-robin by primary node so that concurrent readers
-     * naturally spread across different servers.
-     */
+    /** Partitions in round-robin by primary node. */
     private static List<T2<String, Integer>> partitions(IgniteEx src, Collection<String> cacheNames) {
         Map<UUID, Deque<T2<String, Integer>>> byNode = new LinkedHashMap<>();
 

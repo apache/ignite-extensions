@@ -68,12 +68,9 @@ import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Shared reader/writer pipeline for cache-data transferrers: a bounded queue of write batches, rate limits,
- * a progress reporter and the worker-pool lifecycle. Batches are written with the best API exposed by the
- * destination connection; an unknown destination type is written through the generic
- * {@link MigrationDestination} accept contract. Subclasses provide the source-specific read tasks.
+ * Shared reader/writer pipeline for cache-data transferrers.
  *
- * @param <SRC> Type of the connection used to read from the source cluster.
+ * @param <SRC> Type of the source connection used to read from the source cluster.
  */
 public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategoryTransferrer<SRC, CacheMigrationEntry> {
     /** Progress reporter period in seconds. */
@@ -85,16 +82,16 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
     /** Cache data worker thread name. */
     private static final String WORKER_THREAD_NAME = "cache-data-migration";
 
-    /** Data transfer knobs. */
+    /** Migration configuration. */
     protected final CacheDataMigrationConfiguration mCfg;
 
     /** Source cache name to destination cache name. */
     protected final Map<String, String> cacheNameMap;
 
-    /** Bounded queue of writer batches. */
+    /** Writer batches queue. */
     protected final BlockingQueue<CacheMigrationBatch> batches;
 
-    /** Active source cursors. */
+    /** Active source query cursors. */
     protected final Set<QueryCursor<?>> cursors = ConcurrentHashMap.newKeySet();
 
     /** Remaining reader workers. */
@@ -106,19 +103,19 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
     /** Written entry count. */
     protected final AtomicLong written = new AtomicLong();
 
-    /** Global read limiter. */
+    /** Read rate limiter. */
     protected final BasicRateLimiter readLimiter;
 
-    /** Global write limiter. */
+    /** Write rate limiter. */
     protected final BasicRateLimiter writeLimiter;
 
-    /** Destination streamers, allocated on the first streaming write. Guarded by this transferrer. */
+    /** Destination streamers. */
     private @Nullable Map<String, IgniteDataStreamer<Object, Object>> streamers;
 
-    /** Whether streamer cleanup has started. Guarded by this transferrer. */
+    /** Whether streamer cleanup has started. */
     private boolean streamersClosed;
 
-    /** Caches already reported as thin conflict-aware writes. Guarded by this transferrer. */
+    /** Caches already reported as thin conflict-aware writes. */
     private @Nullable Set<String> thinConflictWarned;
 
     /** First cache-data worker failure. */
@@ -142,9 +139,10 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
         this.mCfg = mCfg;
         this.cacheNameMap = new HashMap<>(preparedCaches.size());
 
-        for (CacheConfigurationMigrationEntity cache : preparedCaches)
+        for (CacheConfigurationMigrationEntity cache : preparedCaches) {
             if (cache.type() == cacheType)
                 this.cacheNameMap.put(cache.sourceName(), cache.configuration().getName());
+        }
 
         this.batches = new ArrayBlockingQueue<>(mCfg.queueCapacity());
         this.readers = new AtomicInteger();
@@ -161,7 +159,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
         }
 
         if (!(dest.origin() instanceof IgniteEx) && !(dest.origin() instanceof IgniteClient)) {
-            warn("Destination connection type is not recognized for optimized cache writes. Conflict versions, " +
+            log.warning("Destination connection type is not recognized for optimized cache writes. Conflict versions, " +
                 "expiration metadata and DataStreamer are not available.");
         }
 
@@ -182,8 +180,12 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
         try {
             workerFailure = null;
 
-            reporter.scheduleAtFixedRate(() -> info("Migration records [read=" + read.get() + ", written=" +
-                written.get() + "]."), PROGRESS_PERIOD, PROGRESS_PERIOD, TimeUnit.SECONDS);
+            reporter.scheduleAtFixedRate(
+                () -> info("Migration records [read=" + read.get() + ", written=" + written.get() + "]."),
+                PROGRESS_PERIOD,
+                PROGRESS_PERIOD,
+                TimeUnit.SECONDS
+            );
 
             submitReadTasks(exec, mCfg.readThreads(), dest);
 
@@ -225,7 +227,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
         }
     }
 
-    /** Runs a worker and stops the pool immediately if the worker fails. */
+    /** */
     protected final void submitWorker(ExecutorService pool, Callable<Void> worker) {
         try {
             pool.execute(() -> {
@@ -251,10 +253,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
         }
     }
 
-    /**
-     * Hook run once, after the empty-selection check and before the worker pools are created.
-     * Default: no-op.
-     */
+    /** Hook run once, after the empty-selection check and before the worker pools are created. */
     protected void beforeTransfer(MigrationDestination<?> dest) {
         // No-op.
     }
@@ -311,11 +310,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
             dest.acceptAll(MigrationCategory.CACHE_ENTRY, batch.entries);
     }
 
-    /**
-     * Acquires a single read permit, translating an interrupt into {@link InterruptedException}.
-     *
-     * @throws InterruptedException If the reader is interrupted while waiting for the read rate limit.
-     */
+    /** Acquires a single read permit. */
     protected final void acquireReadPermit() throws InterruptedException {
         try {
             readLimiter.acquire(1);
@@ -332,8 +327,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
      *
      * @param item Entry.
      * @param batch Current batch buffer.
-     * @return The buffer to keep appending to (a fresh one if the previous was flushed).
-     * @throws InterruptedException If the writer queue is full and the reader is interrupted while blocking.
+     * @return The buffer to keep appending to.
      */
     protected final CacheMigrationBatch addBatchEntry(
         CacheMigrationBatch batch,
@@ -350,11 +344,6 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
         return batch;
     }
 
-    /** Creates an empty batch for a destination cache. */
-    protected final CacheMigrationBatch newEntryBatch(String destCache) {
-        return new CacheMigrationBatch(destCache, mCfg.batchSize());
-    }
-
     /** Flushes or discards DataStreamer buffers once every writer thread has finished. */
     private void closeStreamers(boolean flush) {
         IgniteException error = null;
@@ -362,7 +351,9 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
 
         synchronized (this) {
             streamersClosed = true;
+
             toClose = streamers == null ? Collections.emptyList() : streamers.values();
+
             streamers = null;
         }
 
@@ -378,7 +369,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
                         error.addSuppressed(e);
                 }
                 else
-                    warn("Failed to cancel DataStreamer after migration failure.", e);
+                    log.warning("Failed to cancel DataStreamer after migration failure.", e);
             }
         }
 
@@ -414,20 +405,20 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
 
     /** Writes a batch to a {@link Ignite}. */
     private void writeBatchWithThickClient(IgniteEx dest, CacheMigrationBatch entryBatch) {
-        IgniteInternalCache<Object, Object> cache = dest.cachex(entryBatch.cacheName);
+        IgniteInternalCache<Object, Object> destCache = dest.cachex(entryBatch.cacheName);
 
-        if (cache == null) {
+        if (destCache == null) {
             try {
-                dest.context().cache().getOrStartCache(entryBatch.cacheName);
+                // Open the existing cluster cache on this client; the null configuration does not create a cache.
+                destCache = dest.context().cache().getOrStartCache(entryBatch.cacheName);
             }
             catch (IgniteCheckedException e) {
-                throw new IgniteException("Failed to start destination cache [cache='" + entryBatch.cacheName + "'].", e);
+                throw new IgniteException("Failed to open destination cache [cache='" + entryBatch.cacheName + "'].", e);
             }
-
-            cache = dest.cachex(entryBatch.cacheName);
         }
 
-        cache = cache.keepBinary().withSkipStore();
+        if (destCache == null)
+            throw new IgniteException("Destination cache is not available [cache='" + entryBatch.cacheName + "'].");
 
         boolean keepVer = !mCfg.skipConflictVersion() && (sourceProvidesEntryMetadata() || entryBatch.hasVersions);
 
@@ -440,12 +431,12 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
             IgniteDataStreamer<Object, Object> streamer = streamer(dest, entryBatch.cacheName);
 
             for (CacheMigrationEntry entry : entryBatch.entries)
-                streamer.addData(entry.key(), destinationValue(cache.context(), entry));
+                streamer.addData(entry.key(), destinationValue(destCache.context(), entry));
 
             return;
         }
 
-        if (keepVer && !cache.context().conflictNeedResolve()) {
+        if (keepVer && !destCache.context().conflictNeedResolve()) {
             throw new IgniteException("Conflict resolution must be configured on the destination servers " +
                 "and client node to preserve conflict versions [cache='" + entryBatch.cacheName + "']. " +
                 "Use '--skip-cdc-info' to ignore source versions.");
@@ -462,23 +453,27 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
 
                 GridCacheVersion ver = keepVer
                     ? entry.version()
-                    : cache.context().versions().next(cache.context().affinity().affinityTopologyVersion().topologyVersion());
+                    : destCache.context().versions().next(destCache.context().affinity().affinityTopologyVersion().topologyVersion());
 
                 if (ver == null)
                     throw new IgniteException("Missing source conflict version [cache='" + entryBatch.cacheName + "'].");
 
                 ver = ver.conflictVersion();
 
-                KeyCacheObject cacheKey = cache.context().toCacheKeyObject(entry.key());
-                Object val = destinationValue(cache.context(), entry);
+                KeyCacheObject cacheKey = destCache.context().toCacheKeyObject(entry.key());
 
-                batch.put(cacheKey, expire == 0 ? new GridCacheDrInfo(cache.context().toCacheObject(val), ver) :
-                    new GridCacheDrExpirationInfo(cache.context().toCacheObject(val), ver, 0, expire));
+                Object val = destinationValue(destCache.context(), entry);
+
+                GridCacheDrInfo info = expire == 0
+                    ? new GridCacheDrInfo(destCache.context().toCacheObject(val), ver)
+                    : new GridCacheDrExpirationInfo(destCache.context().toCacheObject(val), ver, 0, expire);
+
+                batch.put(cacheKey, info);
             }
 
             if (!batch.isEmpty()) {
                 try {
-                    cache.putAllConflict(batch);
+                    destCache.putAllConflict(batch);
                 }
                 catch (IgniteCheckedException e) {
                     throw new IgniteException("Failed to write conflict-aware batch [cache='" + entryBatch.cacheName + "'].", e);
@@ -489,19 +484,19 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
             Map<Object, Object> batch = new LinkedHashMap<>();
 
             for (CacheMigrationEntry entry : entryBatch.entries)
-                batch.put(entry.key(), destinationValue(cache.context(), entry));
+                batch.put(entry.key(), destinationValue(destCache.context(), entry));
 
             if (!mCfg.skipExpireTime() && sourceProvidesEntryMetadata())
-                cache = cache.withExpiryPolicy(new ModifiedExpiryPolicy(Duration.ETERNAL));
+                destCache = destCache.withExpiryPolicy(new ModifiedExpiryPolicy(Duration.ETERNAL));
 
             try {
                 if (batch.size() == 1) {
                     Map.Entry<Object, Object> entry = batch.entrySet().iterator().next();
 
-                    cache.put(entry.getKey(), entry.getValue());
+                    destCache.put(entry.getKey(), entry.getValue());
                 }
                 else if (!batch.isEmpty())
-                    cache.putAll(batch);
+                    destCache.putAll(batch);
             }
             catch (IgniteCheckedException e) {
                 throw new IgniteException("Failed to write batch [cache='" + entryBatch.cacheName + "'].", e);
@@ -513,6 +508,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
     @SuppressWarnings("unchecked")
     private void writeBatchWithThinClient(IgniteClient dest, CacheMigrationBatch entryBatch) {
         List<CacheMigrationEntry> entries = entryBatch.entries;
+
         ClientCache<Object, Object> cache = dest.cache(entryBatch.cacheName).withKeepBinary();
 
         long now = System.currentTimeMillis();
@@ -530,7 +526,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
             }
 
             if (firstConflictWrite) {
-                warn("Preserving source conflict versions through a thin destination uses Ignite's " +
+                log.warning("Preserving source conflict versions through a thin destination uses Ignite's " +
                     "internal conflict-aware client operation; the destination cluster must have conflict " +
                     "resolution enabled [cache='" + entryBatch.cacheName + "'].");
             }

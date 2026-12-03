@@ -21,7 +21,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 import org.apache.ignite.IgniteDataStreamer;
 
-/** Data transfer knobs for the cache-data transferrer. */
+/** Cache data migration configuration. */
 public class CacheDataMigrationConfiguration {
     /** Default maximum number of entries per batch. */
     public static final int DFLT_BATCH_SIZE = 1;
@@ -47,23 +47,23 @@ public class CacheDataMigrationConfiguration {
     /** Number of queued batches, independent of the number of source partitions. */
     private int queueCapacity = DFLT_QUEUE_CAPACITY;
 
-    /** Zero means unlimited. */
+    /** Source read limit. Zero means unlimited. */
     private int readLimit;
 
-    /** Zero means unlimited. */
+    /** Destination write limit. Zero means unlimited. */
     private int writeLimit;
 
-    /** */
+    /** Skip expiration flag. */
     private boolean skipExpireTime;
 
-    /** */
+    /** Skip conflict versions flag. */
     private boolean skipConflictVer;
 
-    /** */
+    /** Flag to use DataStreamer to put into the destination. */
     private boolean useDataStreamer;
 
     /** */
-    private Consumer<IgniteDataStreamer<Object, Object>> streamerCfg = streamer -> { /* No-op. */ };
+    private Consumer<IgniteDataStreamer<Object, Object>> streamerCfg = streamer -> {};
 
     /** Validates settings before a migration starts. */
     public void validate() {
@@ -94,6 +94,7 @@ public class CacheDataMigrationConfiguration {
     /** @param val Reader worker count. */
     public void setReadThreads(int val) {
         positive(val, "read-threads");
+
         readThreads = val;
     }
 
@@ -105,6 +106,7 @@ public class CacheDataMigrationConfiguration {
     /** @param val Writer worker count. */
     public void setWriteThreads(int val) {
         positive(val, "write-threads");
+
         writeThreads = val;
     }
 
@@ -118,22 +120,22 @@ public class CacheDataMigrationConfiguration {
         queueCapacity = val;
     }
 
-    /** @return Global read entries per second, or zero. */
+    /** @return Read entries per second, or zero. */
     public int readLimitInSec() {
         return readLimit;
     }
 
-    /** @param val Global read rate in entries per second, or zero for unlimited. */
+    /** @param val Read rate in entries per second, or zero for unlimited. */
     public void setReadLimitInSec(int val) {
         readLimit = val;
     }
 
-    /** @return Global write entries per second, or zero. */
+    /** @return Write entries per second, or zero. */
     public int writeLimitInSec() {
         return writeLimit;
     }
 
-    /** @param val Global write rate in entries per second, or zero for unlimited. */
+    /** @param val Write rate in entries per second, or zero for unlimited. */
     public void setWriteLimitInSec(int val) {
         writeLimit = val;
     }
@@ -168,12 +170,12 @@ public class CacheDataMigrationConfiguration {
         useDataStreamer = val;
     }
 
-    /** @return Data streamer configuration callback. */
+    /** @return Data streamer configuration provider. */
     public Consumer<IgniteDataStreamer<Object, Object>> dataStreamerConfiguration() {
         return streamerCfg;
     }
 
-    /** @param cfg Data streamer configuration callback. */
+    /** @param cfg Data streamer configuration provider. */
     public void setDataStreamerConfiguration(Consumer<IgniteDataStreamer<Object, Object>> cfg) {
         streamerCfg = Objects.requireNonNull(cfg);
     }

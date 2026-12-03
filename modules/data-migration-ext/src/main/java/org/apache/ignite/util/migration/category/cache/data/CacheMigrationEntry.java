@@ -21,7 +21,7 @@ import java.util.Objects;
 import org.apache.ignite.internal.processors.cache.version.GridCacheVersion;
 import org.jetbrains.annotations.Nullable;
 
-/** Cache entry and its optional metadata. Keys and values remain binary; its destination cache name is assigned when batched. */
+/** Cache entry and its optional metadata. */
 public class CacheMigrationEntry {
     /** Destination cache name, set when the entry is queued for writing. */
     @Nullable

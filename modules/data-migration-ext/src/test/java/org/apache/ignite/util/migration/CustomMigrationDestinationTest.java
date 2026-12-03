@@ -20,9 +20,13 @@ package org.apache.ignite.util.migration;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.apache.ignite.Ignite;
+import org.apache.ignite.client.IgniteClient;
 import org.apache.ignite.configuration.CacheConfiguration;
+import org.apache.ignite.util.migration.category.cache.data.CacheMigrationEntry;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
@@ -81,6 +85,47 @@ public class MigrationDestinationTest extends AbstractMigrationTest {
             assertNull(dest.context().distributedMetastorage().read("migration.custom-destination"));
     }
 
+    /** Unsupported categories are skipped while cache selection and renaming still apply to cache entries. */
+    @Test
+    public void testUnsupportedCategories() throws Exception {
+        startClusters();
+
+        src.createCache(new CacheConfiguration<Integer, String>("source-cache")).put(1, "value");
+        dest.createCache(new CacheConfiguration<Integer, String>("renamed-cache"));
+
+        TestDestination customDest = new TestDestination(destinationEndpoint(destThick), destThick);
+        customDest.unsupported = Set.of(MigrationCategory.BINARY_METADATA, MigrationCategory.TYPE_MAPPING,
+            MigrationCategory.CACHE_CONFIGURATION, MigrationCategory.METASTORAGE_ENTRY);
+
+        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        cfg.getCacheMigration().setCacheConfigurationTransformer(cache -> cache.setName("renamed-cache"));
+
+        migrate(srcThick, customDest, cfg);
+
+        for (MigrationCategory category : customDest.unsupported)
+            assertEquals(0, customDest.cnt(category));
+
+        assertEquals(1, customDest.cnt(MigrationCategory.CACHE_ENTRY));
+        assertEquals("value", dest.cache("renamed-cache").get(1));
+    }
+
+    /** Cache records are not transferred when the destination does not support them. */
+    @Test
+    public void testUnsupportedCacheEntries() throws Exception {
+        startClusters();
+
+        src.createCache(new CacheConfiguration<Integer, String>("unsupported-entries")).put(1, "value");
+
+        TestDestination customDest = new TestDestination(destinationEndpoint(destThick), destThick);
+        customDest.unsupported = Set.of(MigrationCategory.CACHE_ENTRY, MigrationCategory.METASTORAGE_ENTRY);
+
+        migrate(srcThick, customDest, new IgniteToIgniteMigrationConfiguration());
+
+        assertEquals(1, customDest.cnt(MigrationCategory.CACHE_CONFIGURATION));
+        assertEquals(0, customDest.cnt(MigrationCategory.CACHE_ENTRY));
+        assertEquals(0, dest.cache("unsupported-entries").size());
+    }
+
     /** Wraps a built-in destination and records accepted entities by category. */
     private static class TestDestination implements MigrationDestination<Object> {
         /** Wrapped destination endpoint. */
@@ -88,6 +133,9 @@ public class MigrationDestinationTest extends AbstractMigrationTest {
 
         /** Whether the wrapped endpoint supports distributed metastorage. */
         private final boolean metastorageSupported;
+
+        /** Categories the destination does not accept. */
+        private Set<MigrationCategory> unsupported = Set.of();
 
         /** Accepted migration category counts. */
         private final Map<MigrationCategory, AtomicInteger> accepted = new ConcurrentHashMap<>();
@@ -121,11 +169,34 @@ public class MigrationDestinationTest extends AbstractMigrationTest {
         }
 
         /** {@inheritDoc} */
+        @Override public boolean supports(MigrationCategory category) {
+            return !unsupported.contains(category);
+        }
+
+        /** {@inheritDoc} */
         @Override public <ENTITY> void accept(MigrationCategory category, ENTITY entity) {
+            assertTrue("Unsupported category was transferred: " + category, supports(category));
+
             accepted.computeIfAbsent(category, ignored -> new AtomicInteger()).incrementAndGet();
 
             if (category == MigrationCategory.METASTORAGE_ENTRY && !metastorageSupported)
                 return;
+
+            if (category == MigrationCategory.CACHE_ENTRY && delegate.origin() instanceof Ignite ignite) {
+                CacheMigrationEntry entry = (CacheMigrationEntry)entity;
+
+                ignite.cache(entry.cacheName()).withKeepBinary().put(entry.key(), entry.value());
+
+                return;
+            }
+
+            if (category == MigrationCategory.CACHE_ENTRY && delegate.origin() instanceof IgniteClient client) {
+                CacheMigrationEntry entry = (CacheMigrationEntry)entity;
+
+                client.cache(entry.cacheName()).withKeepBinary().put(entry.key(), entry.value());
+
+                return;
+            }
 
             delegate.accept(category, entity);
         }

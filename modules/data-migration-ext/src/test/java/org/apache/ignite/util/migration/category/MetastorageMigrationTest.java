@@ -48,8 +48,7 @@ public class MetastorageMigrationTest extends AbstractMigrationTest {
 
         ClusterIdAndTag srcIdentity = src.context().distributedMetastorage().read("ignite.internal.cluster.id.tag");
 
-        Boolean srcBaselineAutoAdjustEnabled = src.context().distributedMetastorage()
-            .read(BASELINE_AUTO_ADJUST_ENABLED_KEY);
+        Boolean srcBaselineAutoAdjustEnabled = src.context().distributedMetastorage().read(BASELINE_AUTO_ADJUST_ENABLED_KEY);
 
         assertEquals(Boolean.FALSE, srcBaselineAutoAdjustEnabled);
 
@@ -58,11 +57,9 @@ public class MetastorageMigrationTest extends AbstractMigrationTest {
         assertEquals("value", dest.context().distributedMetastorage().read("migration.first"));
         assertEquals("other", dest.context().distributedMetastorage().read("migration.second"));
 
-        assertEquals(srcBaselineAutoAdjustEnabled,
-            dest.context().distributedMetastorage().read(BASELINE_AUTO_ADJUST_ENABLED_KEY));
+        assertEquals(srcBaselineAutoAdjustEnabled, dest.context().distributedMetastorage().read(BASELINE_AUTO_ADJUST_ENABLED_KEY));
 
-        assertEquals(sql(src, "SELECT ID, VAL FROM DMS_MIGRATION_VIEW"),
-            sql(dest, "SELECT ID, VAL FROM DMS_MIGRATION_VIEW"));
+        assertEquals(sql(src, "SELECT ID, VAL FROM DMS_MIGRATION_VIEW"), sql(dest, "SELECT ID, VAL FROM DMS_MIGRATION_VIEW"));
 
         assertFalse(src.cluster().id().equals(dest.cluster().id()));
 
@@ -85,7 +82,8 @@ public class MetastorageMigrationTest extends AbstractMigrationTest {
 
         cfg.getMetastorage().filter(new MetastorageKeyFilter(
             Collections.singleton("SECRET.Password"),
-            Collections.singletonList("config.")));
+            Collections.singletonList("config.")
+        ));
 
         migrate(true, true, cfg);
 

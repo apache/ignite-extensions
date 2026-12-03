@@ -28,11 +28,7 @@ import org.apache.ignite.internal.processors.cache.persistence.CacheDataRow;
 import org.apache.ignite.lang.IgniteClosure;
 import org.apache.ignite.resources.IgniteInstanceResource;
 
-/**
- * Scan transformer reading value, version and expiry from one row. Ordinary ScanQuery entries do not expose
- * this metadata. A second local row lookup avoids combining a scanned value with metadata from a later update.
- * Requires this extension on source servers or peer class loading.
- */
+/** Cache entry to migration entry reader and transformer. */
 public class CacheEntryMigrationReader implements IgniteClosure<Cache.Entry<Object, Object>, CacheMigrationEntry> {
     /** */
     private static final long serialVersionUID = 0L;
@@ -40,7 +36,7 @@ public class CacheEntryMigrationReader implements IgniteClosure<Cache.Entry<Obje
     /** */
     private final String cacheName;
 
-    /** Whether the source expiration timestamp is ignored and left as {@code null}. */
+    /** */
     private final boolean skipExpireTime;
 
     /** */

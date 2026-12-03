@@ -17,7 +17,7 @@
 
 package org.apache.ignite.util.migration.category.type;
 
-/** Platform-specific type mapping; the numeric ID must not be regenerated at the destination. */
+/** Type mapping. */
 public class TypeMappingMigrationEntity {
     /** */
     private final byte platformId;

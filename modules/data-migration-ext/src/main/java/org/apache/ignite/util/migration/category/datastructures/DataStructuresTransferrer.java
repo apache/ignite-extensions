@@ -37,26 +37,26 @@ import org.apache.ignite.util.migration.category.cache.data.CacheMigrationEntry;
 
 /** Transfers values from existing data-structure backing caches. */
 public class DataStructuresTransferrer extends AbstractCategoryTransferrer<IgniteEx, CacheMigrationEntry> {
-    /** Source. */
+    /** */
     private final IgniteEx src;
 
-    /** Logger. */
+    /** */
     private final IgniteLogger log;
 
-    /** Data transfer settings. */
-    private final CacheDataMigrationConfiguration dataCfg;
+    /** */
+    private final CacheDataMigrationConfiguration mCfg;
 
     /**
-     * @param src Connected thick source.
+     * @param src Connected source.
      * @param log Logger.
-     * @param dataCfg Cache data transfer settings.
+     * @param mCfg Cache data transfer settings.
      */
-    public DataStructuresTransferrer(IgniteEx src, IgniteLogger log, CacheDataMigrationConfiguration dataCfg) {
+    public DataStructuresTransferrer(IgniteEx src, IgniteLogger log, CacheDataMigrationConfiguration mCfg) {
         super(src, MigrationCategory.CACHE_ENTRY, CacheMigrationEntry.class, log);
 
         this.src = src;
         this.log = log;
-        this.dataCfg = dataCfg;
+        this.mCfg = mCfg;
     }
 
     /** Transfers backing-cache entries using the source cache names. */
@@ -64,11 +64,18 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
         List<CacheConfigurationMigrationEntity> caches = CacheConfigurationsTransferrer.sourceCaches(src, CacheType.DATA_STRUCTURES);
 
         for (CacheConfigurationMigrationEntity cache : caches) {
-            dest.accept(MigrationCategory.CACHE_CONFIGURATION, new CacheConfigurationMigrationEntity(
-                cache.sourceName(), cache.configuration(), false, CacheType.DATA_STRUCTURES, true));
+            CacheConfigurationMigrationEntity entity = new CacheConfigurationMigrationEntity(
+                cache.sourceName(),
+                cache.configuration(),
+                false,
+                CacheType.DATA_STRUCTURES,
+                true
+            );
+
+            dest.accept(MigrationCategory.CACHE_CONFIGURATION, entity);
         }
 
-        new DataTransferrer(src, log, dataCfg, caches).transfer(dest);
+        new DataTransferrer(src, log, mCfg, caches).transfer(dest);
     }
 
     /** Rebases cluster timestamps without transferring source node or thread ownership. */
@@ -78,8 +85,11 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
         Object val = entry.value();
 
         if (val instanceof GridCacheCountDownLatchValue latch) {
-            GridCacheCountDownLatchValue res = new GridCacheCountDownLatchValue(latch.initialCount(),
-                latch.autoDelete(), gridStartTime);
+            GridCacheCountDownLatchValue res = new GridCacheCountDownLatchValue(
+                latch.initialCount(),
+                latch.autoDelete(),
+                gridStartTime
+            );
 
             res.set(latch.get());
 

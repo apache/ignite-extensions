@@ -50,7 +50,7 @@ import org.apache.ignite.util.migration.category.type.TypeMappingMigrationEntity
 
 import static org.apache.ignite.internal.MarshallerPlatformIds.JAVA_ID;
 
-/** Transfers cache records scanned through the thin-client public cache API. */
+/** Transfers cache data using thin-client. */
 public class ThinClientCacheDataTransferrer extends AbstractCacheDataTransferrer<IgniteClient> {
     /** Whether binary metadata creation is disabled. */
     private final boolean skipBinaryMeta;
@@ -58,7 +58,7 @@ public class ThinClientCacheDataTransferrer extends AbstractCacheDataTransferrer
     /** Whether type mapping registration is disabled. */
     private final boolean skipTypeMappings;
 
-    /** Binary type IDs already known at the destination, to be skipped on registration. */
+    /** Binary type IDs already known at the destination. */
     private final Set<Integer> registeredTypeIds = ConcurrentHashMap.newKeySet();
 
     /** Per-type registration locks. */
@@ -70,7 +70,7 @@ public class ThinClientCacheDataTransferrer extends AbstractCacheDataTransferrer
     /**
      * @param src Connected thin source.
      * @param log Logger.
-     * @param cfg Data transfer settings.
+     * @param cfg Migration settings.
      * @param preparedCaches Selected cache configurations.
      * @param skipBinaryMeta Whether binary metadata creation is disabled.
      * @param skipTypeMappings Whether mapping registration is disabled.
@@ -94,16 +94,12 @@ public class ThinClientCacheDataTransferrer extends AbstractCacheDataTransferrer
 
     /** {@inheritDoc} */
     @Override protected void beforeTransfer(MigrationDestination<?> dest) {
-        warn("Thin client source scans do not expose entry versions or expiry timestamps; source entry metadata " +
+        log.warning("Thin client source scans do not expose entry versions or expiry timestamps; source entry metadata " +
             "cannot be preserved.");
     }
 
     /** {@inheritDoc} */
-    @Override protected void submitReadTasks(
-        ExecutorService exec,
-        int readThreads,
-        MigrationDestination<?> dest
-    ) {
+    @Override protected void submitReadTasks(ExecutorService exec, int readThreads, MigrationDestination<?> dest) {
         Queue<String> caches = new ConcurrentLinkedQueue<>(cacheNameMap.keySet());
 
         for (int i = 0; i < readThreads; i++)
@@ -111,10 +107,7 @@ public class ThinClientCacheDataTransferrer extends AbstractCacheDataTransferrer
     }
 
     /** Reads assigned caches into the bounded writer queue. */
-    private Void read(
-        Queue<String> caches,
-        MigrationDestination<?> dest
-    ) throws InterruptedException {
+    private Void read(Queue<String> caches, MigrationDestination<?> dest) throws InterruptedException {
         try {
             String cache;
 
@@ -138,15 +131,12 @@ public class ThinClientCacheDataTransferrer extends AbstractCacheDataTransferrer
     }
 
     /** Scans one source cache through the thin-client ScanQuery. */
-    private void readCache(
-        String srcCache,
-        int totalCaches,
-        MigrationDestination<?> dest
-    ) throws InterruptedException {
+    private void readCache(String srcCache, int totalCaches, MigrationDestination<?> dest) throws InterruptedException {
         long start = System.nanoTime();
 
         String destCache = cacheNameMap.get(srcCache);
-        CacheMigrationBatch batch = newEntryBatch(destCache);
+
+        CacheMigrationBatch batch = new CacheMigrationBatch(destCache, mCfg.batchSize());
 
         info("Reading cache data [cache='" + srcCache + "'].");
 
@@ -271,7 +261,7 @@ public class ThinClientCacheDataTransferrer extends AbstractCacheDataTransferrer
     /** Registers a source mapping through the destination receiver contract. */
     private void registerTypeMapping(MigrationDestination<?> dest, TypeMappingMigrationEntity mapping) {
         if (dest.origin() instanceof IgniteClient && mapping.platformId() != JAVA_ID) {
-            warn("Thin client cannot register a non-Java platform mapping, leaving it unmapped " +
+            log.warning("Thin client cannot register a non-Java platform mapping, leaving it unmapped " +
                 "[platformId=" + mapping.platformId() + ", typeName='" + mapping.typeName() + "'].");
 
             return;

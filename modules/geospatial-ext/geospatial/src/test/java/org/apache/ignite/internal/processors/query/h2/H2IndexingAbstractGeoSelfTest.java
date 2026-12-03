@@ -257,7 +257,7 @@ public abstract class H2IndexingAbstractGeoSelfTest extends GridCommonAbstractTe
         if (!dynamic)
             cache.destroy();
         else
-            grid.context().cache().dynamicDestroyCache(cache.getName(), true, true, false, null);
+            grid.context().cache().dynamicDestroyCache(cache.getName(), true, true);
     }
 
     /**

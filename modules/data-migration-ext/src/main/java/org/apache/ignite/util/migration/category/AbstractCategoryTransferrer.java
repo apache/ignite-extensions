@@ -21,51 +21,50 @@ import java.util.concurrent.TimeUnit;
 import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.util.migration.MigrationCategory;
 import org.apache.ignite.util.migration.MigrationDestination;
-import org.jetbrains.annotations.Nullable;
 
 /**
- * Common source, category metadata, and transfer logging for category transferrers.
+ * Migration source, category metadata, and transfer logging for category transferrers.
  *
- * @param <ORIGIN> Type of the connection used to read from the source cluster.
+ * @param <SRC> Type of the connection used to read from the source cluster.
  * @param <ENTITY> Type of a single item transferred in this migration category.
  */
-public abstract class AbstractCategoryTransferrer<ORIGIN, ENTITY> {
+public abstract class AbstractCategoryTransferrer<SRC, ENTITY> {
     /** Connected source. */
-    protected final ORIGIN origin;
+    protected final SRC origin;
 
-    /** Category transferred by this implementation. */
+    /** Data category. */
     private final MigrationCategory category;
 
-    /** Runtime class of the transferred entities. */
+    /** Data category class. */
     private final Class<? super ENTITY> dataCls;
 
     /** Logger. */
     protected final IgniteLogger log;
 
     /**
-     * @param origin Connected source.
-     * @param category Category transferred by this implementation.
-     * @param dataCls Runtime class of the transferred entities.
+     * @param src Connected source.
+     * @param category Data category.
+     * @param dataCls Data category class.
      * @param log Logger.
      */
     protected AbstractCategoryTransferrer(
-        ORIGIN origin,
+        SRC src,
         MigrationCategory category,
         Class<? super ENTITY> dataCls,
         IgniteLogger log
     ) {
-        this.origin = origin;
+        this.origin = src;
         this.category = category;
         this.dataCls = dataCls;
         this.log = log;
     }
 
-    /** @return Category transferred by this implementation. */
+    /** @return Data category. */
     public final MigrationCategory category() {
         return category;
     }
 
-    /** Transfers category data to the destination. */
+    /** Transfers data to the destination. */
     public final void transfer(MigrationDestination<?> dest) {
         long start = System.nanoTime();
 
@@ -77,7 +76,7 @@ public abstract class AbstractCategoryTransferrer<ORIGIN, ENTITY> {
             + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) + "].");
     }
 
-    /** Performs the transfer implementation for this category. */
+    /** Abstract implementation for this category. */
     protected abstract void doTransfer(MigrationDestination<?> dest);
 
     /** Writes one entity directly to the destination. */
@@ -107,19 +106,9 @@ public abstract class AbstractCategoryTransferrer<ORIGIN, ENTITY> {
         return dataCls.getSimpleName();
     }
 
-    /** Logs an informational message if enabled. */
+    /** */
     protected void info(String msg) {
         if (log.isInfoEnabled())
             log.info(msg);
-    }
-
-    /** Logs a warning. */
-    protected void warn(String msg) {
-        log.warning(msg);
-    }
-
-    /** Logs a warning with the given exception. */
-    protected void warn(String msg, Throwable e) {
-        log.warning(msg, e);
     }
 }

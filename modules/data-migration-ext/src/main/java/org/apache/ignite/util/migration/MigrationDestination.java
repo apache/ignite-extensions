@@ -19,7 +19,7 @@ package org.apache.ignite.util.migration;
 
 import java.util.List;
 
-/** Destination side of a migration. Receiver operations are associated with {@link MigrationCategory}. */
+/** Migration destination. */
 public interface MigrationDestination<T> extends MigrationOrigin<T> {
     /**
      * Accepts one transferred entity.
@@ -38,5 +38,15 @@ public interface MigrationDestination<T> extends MigrationOrigin<T> {
     default <ENTITY> void acceptAll(MigrationCategory category, List<ENTITY> entities) {
         for (Object entity : entities)
             accept(category, entity);
+    }
+
+    /**
+     * Checks whether this destination supports a migration category. By default, all categories are supported.
+     *
+     * @param category Data category.
+     * @return {@code true} if the category is supported.
+     */
+    default boolean supports(MigrationCategory category) {
+        return true;
     }
 }

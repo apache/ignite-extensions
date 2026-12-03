@@ -28,10 +28,10 @@ import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 
 import static org.apache.ignite.internal.MarshallerPlatformIds.JAVA_ID;
 
-/** Transfers Java mappings discoverable from a thin-client source. */
+/** Transfers Java mappings with a thin-client source. */
 public class ThinClientTypeMappingsTransferrer extends AbstractCategoryTransferrer<IgniteClient, TypeMappingMigrationEntity> {
     /**
-     * @param from Connected thin-client source.
+     * @param from Connected source.
      * @param log Logger.
      */
     public ThinClientTypeMappingsTransferrer(IgniteClient from, IgniteLogger log) {
@@ -59,7 +59,7 @@ public class ThinClientTypeMappingsTransferrer extends AbstractCategoryTransferr
                 transferEntity(dest, new TypeMappingMigrationEntity(JAVA_ID, type.typeId(), cls.getName()));
             }
             catch (ClassNotFoundException ignored) {
-                warn("Thin source does not have a Java class mapping for binary type, skipping it " +
+                log.warning("Thin source does not have a Java class mapping for binary type, skipping it " +
                     "[typeName='" + typeName + "', typeId=" + type.typeId() + "].");
             }
         }

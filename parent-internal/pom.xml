@@ -198,6 +198,9 @@
                 <configuration>
                     <forkCount>1</forkCount>
                     <argLine>${surefire.argLine}</argLine>
+                    <systemPropertyVariables>
+                        <compatibility.maven.settings>${session.request.userSettingsFile.path}</compatibility.maven.settings>
+                    </systemPropertyVariables>
                 </configuration>
             </plugin>
         </plugins>

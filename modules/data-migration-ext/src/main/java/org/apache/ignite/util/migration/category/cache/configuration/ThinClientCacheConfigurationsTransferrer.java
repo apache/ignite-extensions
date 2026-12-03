@@ -31,11 +31,11 @@ import org.apache.ignite.client.IgniteClient;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.internal.processors.cache.CacheType;
 
-/** Transfers cache configurations read from a thin-client source. */
+/** Transfers cache configurations rцшер a thin-client source. */
 public class ThinClientCacheConfigurationsTransferrer extends AbstractCacheConfigurationsTransferrer<IgniteClient> {
     /**
-     * @param src Connected thin-client source.
-     * @param cfg Cache migration settings.
+     * @param src Connected thin client.
+     * @param cfg Migration settings.
      * @param log Logger.
      */
     public ThinClientCacheConfigurationsTransferrer(IgniteClient src, CacheMigrationConfiguration cfg, IgniteLogger log) {
@@ -74,12 +74,13 @@ public class ThinClientCacheConfigurationsTransferrer extends AbstractCacheConfi
         res.setSqlEscapeAll(cfg.isSqlEscapeAll());
         res.setSqlIndexMaxInlineSize(cfg.getSqlIndexMaxInlineSize());
         res.setSqlSchema(cfg.getSqlSchema());
+
         QueryEntity[] entities = cfg.getQueryEntities();
 
         res.setQueryEntities(entities == null ? null : Arrays.asList(entities));
 
         if (cfg.getKeyConfiguration() != null)
-            res.setKeyConfiguration(cfg.getKeyConfiguration().clone());
+            res.setKeyConfiguration(cfg.getKeyConfiguration());
 
         if (cfg.getExpiryPolicy() != null) {
             ExpiryPolicy expiry = cfg.getExpiryPolicy();
@@ -123,7 +124,7 @@ public class ThinClientCacheConfigurationsTransferrer extends AbstractCacheConfi
             res.setDataRegionName(cfg.getDataRegionName());
 
         if (cfg.getKeyConfiguration() != null)
-            res.setKeyConfiguration(cfg.getKeyConfiguration().clone());
+            res.setKeyConfiguration(cfg.getKeyConfiguration());
 
         Factory<ExpiryPolicy> expiryFactory = cfg.getExpiryPolicyFactory();
 
