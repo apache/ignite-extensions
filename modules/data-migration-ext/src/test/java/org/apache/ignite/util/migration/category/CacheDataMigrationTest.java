@@ -24,7 +24,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.cache.expiry.CreatedExpiryPolicy;
@@ -37,6 +39,7 @@ import org.apache.ignite.cache.QueryEntity;
 import org.apache.ignite.cache.QueryIndex;
 import org.apache.ignite.cache.QueryIndexType;
 import org.apache.ignite.cache.query.SqlFieldsQuery;
+import org.apache.ignite.cluster.ClusterNode;
 import org.apache.ignite.cluster.ClusterState;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.configuration.IgniteConfiguration;
@@ -48,8 +51,11 @@ import org.apache.ignite.internal.processors.cache.GridCacheContext;
 import org.apache.ignite.internal.processors.cache.GridCacheManagerAdapter;
 import org.apache.ignite.internal.processors.cache.persistence.CacheDataRow;
 import org.apache.ignite.internal.processors.cache.version.CacheVersionConflictResolver;
+import org.apache.ignite.internal.processors.cache.version.GridCacheVersion;
 import org.apache.ignite.internal.processors.cache.version.GridCacheVersionConflictContext;
 import org.apache.ignite.internal.processors.cache.version.GridCacheVersionedEntryEx;
+import org.apache.ignite.internal.util.typedef.T2;
+import org.apache.ignite.lang.IgniteCallable;
 import org.apache.ignite.plugin.AbstractTestPluginProvider;
 import org.apache.ignite.plugin.PluginContext;
 import org.apache.ignite.util.migration.AbstractMigrationTest;
@@ -95,6 +101,11 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         );
     }
 
+    /** {@inheritDoc} */
+    @Override protected boolean isMultiJvm() {
+        return true;
+    }
+
     /** Configures the selected source or destination storage mode. */
     @Override protected IgniteConfiguration getConfiguration(String name) throws Exception {
         IgniteConfiguration cfg = super.getConfiguration(name);
@@ -104,6 +115,11 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         cfg.getDataStorageConfiguration().getDefaultDataRegionConfiguration().setPersistenceEnabled(persistenceEnabled);
 
         return cfg;
+    }
+
+    /** {@inheritDoc} */
+    @Override protected boolean remotePersistenceEnabled(String cluster) {
+        return cluster.equals(SRC) ? !srcInMem : !destInMem;
     }
 
     /** Activates persistent clusters before migration endpoint connections open. */
@@ -192,20 +208,20 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
                 assertEquals(new CustomData("value-" + i, i, "London"), copy.get(i));
 
                 if (srcThick) {
-                    CacheDataRow srcRow = row(grid(src.affinity(name).mapKeyToNode(i)), name, i);
-                    CacheDataRow destRow = row(grid(dest.affinity(copy.getName()).mapKeyToNode(i)), copy.getName(), i);
+                    T2<Long, GridCacheVersion> srcRow = row(src, name, i);
+                    T2<Long, GridCacheVersion> destRow = row(dest, copy.getName(), i);
 
                     if (destThick)
-                        assertEquals(srcRow.expireTime(), destRow.expireTime());
+                        assertEquals(srcRow.get1(), destRow.get1());
                     else {
-                        long expiryDiff = Math.abs(srcRow.expireTime() - destRow.expireTime());
+                        long expiryDiff = Math.abs(srcRow.get1() - destRow.get1());
 
-                        assertTrue("Thin destination expiry drifted [source=" + srcRow.expireTime() +
-                            ", destination=" + destRow.expireTime() + ']',
+                        assertTrue("Thin destination expiry drifted [source=" + srcRow.get1() +
+                            ", destination=" + destRow.get1() + ']',
                             expiryDiff < TimeUnit.SECONDS.toMillis(1));
                     }
 
-                    assertEquals(srcRow.version().conflictVersion(), destRow.version().conflictVersion());
+                    assertEquals(srcRow.get2(), destRow.get2());
                 }
             }
         }
@@ -276,11 +292,11 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         for (int key = 0; key < 10; key++) {
             assertEquals("value-" + key, migrated.get(key));
 
-            CacheDataRow srcRow = row(grid(src.affinity("skip-expiry").mapKeyToNode(key)), "skip-expiry", key);
-            CacheDataRow destRow = row(grid(dest.affinity("skip-expiry").mapKeyToNode(key)), "skip-expiry", key);
+            T2<Long, GridCacheVersion> srcRow = row(src, "skip-expiry", key);
+            T2<Long, GridCacheVersion> destRow = row(dest, "skip-expiry", key);
 
-            assertTrue("Source entry should have expiry [key=" + key + ']', srcRow.expireTime() > System.currentTimeMillis());
-            assertEquals("Destination entry should have no expiry [key=" + key + ']', 0, destRow.expireTime());
+            assertTrue("Source entry should have expiry [key=" + key + ']', srcRow.get1() > System.currentTimeMillis());
+            assertEquals("Destination entry should have no expiry [key=" + key + ']', 0L, (long)destRow.get1());
         }
     }
 
@@ -296,37 +312,47 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
             cache.put(key, "value");
 
         Queue<Object> nonPrimary = new ConcurrentLinkedQueue<>();
-        AtomicInteger[] reads = {new AtomicInteger(), new AtomicInteger()};
+        Map<UUID, AtomicInteger> reads = new ConcurrentHashMap<>();
 
-        for (int idx = 0; idx < 2; idx++) {
-            IgniteEx node = grid(SRC + "-" + idx);
+        CountDownLatch readLatch = new CountDownLatch(64);
 
-            AtomicInteger cnt = reads[idx];
+        UUID lsnrId = src.events().remoteListen(1, 0, false, (nodeId, evt) -> {
+            CacheQueryReadEvent<?, ?> read = (CacheQueryReadEvent<?, ?>)evt;
 
-            node.events().localListen(evt -> {
-                CacheQueryReadEvent<?, ?> read = (CacheQueryReadEvent<?, ?>)evt;
+            if ("routing".equals(read.cacheName())) {
+                reads.computeIfAbsent(nodeId, id -> new AtomicInteger()).incrementAndGet();
 
-                if ("routing".equals(read.cacheName())) {
-                    cnt.incrementAndGet();
+                ClusterNode node = src.cluster().node(nodeId);
 
-                    if (!node.affinity("routing").isPrimary(node.localNode(), read.key()))
-                        nonPrimary.add(read.key());
-                }
+                if (node == null || !src.affinity("routing").isPrimary(node, read.key()))
+                    nonPrimary.add(read.key());
 
-                return true;
-            }, EVT_CACHE_QUERY_OBJECT_READ);
-        }
+                readLatch.countDown();
+            }
+
+            return true;
+        }, null, EVT_CACHE_QUERY_OBJECT_READ);
 
         IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
 
         mCfg.getCacheData().setSkipConflictVersion(true);
 
-        migrate(srcThick, destThick, mCfg);
+        try {
+            migrate(srcThick, destThick, mCfg);
+
+            assertTrue("Timed out waiting for cache query read events", readLatch.await(10, TimeUnit.SECONDS));
+        }
+        finally {
+            src.events().stopRemoteListen(lsnrId);
+        }
 
         assertTrue(nonPrimary.toString(), nonPrimary.isEmpty());
-        assertTrue(reads[0].get() > 0);
-        assertTrue(reads[1].get() > 0);
-        assertEquals(64, reads[0].get() + reads[1].get());
+        assertEquals(2, reads.size());
+
+        for (AtomicInteger readCnt : reads.values())
+            assertTrue(readCnt.get() > 0);
+
+        assertEquals(64, reads.values().stream().mapToInt(AtomicInteger::get).sum());
     }
 
     /** */
@@ -484,7 +510,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         idxFields.put("city", false);
 
         QueryEntity entity = new QueryEntity().setKeyType(Integer.class.getName()).setValueType(CustomData.class.getName())
-            .setTableName("QUERY_ENTITY_MIGRATION").setFields(fields)
+            .setTableName("TEST_TABLE").setFields(fields)
             .setAliases(Map.of("name", "NAME", "age", "AGE", "city", "CITY"))
             .setIndexes(List.of(new QueryIndex(idxFields, QueryIndexType.SORTED).setName("QUERY_ENTITY_AGE_CITY_IDX")));
 
@@ -505,8 +531,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         assertEquals(entity.getFields(), migratedEntity.getFields());
         assertEquals(entity.getAliases(), migratedEntity.getAliases());
 
-        // Java thin-client cache configuration serialization reverses index field directions; see ClientUtils and
-        // PlatformConfigurationUtils in Ignite core.
+        // TODO: Remove this condition after https://issues.apache.org/jira/browse/IGNITE-29377
         if (srcThick && destThick)
             assertEquals(entity.getIndexes(), migratedEntity.getIndexes());
     }
@@ -603,8 +628,19 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
     }
 
     /** Reads a cache row while holding the checkpoint lock. */
-    private static CacheDataRow row(IgniteEx node, String name, Object key) throws Exception {
+    private static T2<Long, GridCacheVersion> row(IgniteEx client, String name, Object key) {
+        return client.compute(client.cluster().forNode(client.affinity(name).mapKeyToNode(key)))
+            .call((IgniteCallable<T2<Long, GridCacheVersion>>)() -> {
+                CacheDataRow row = localRow((IgniteEx)org.apache.ignite.Ignition.localIgnite(), name, key);
+
+                return new T2<>(row.expireTime(), row.version().conflictVersion());
+            });
+    }
+
+    /** Reads a cache row while holding the checkpoint lock on its owning node. */
+    private static CacheDataRow localRow(IgniteEx node, String name, Object key) throws Exception {
         GridCacheContext<Object, Object> ctx = node.cachex(name).context();
+
         ctx.shared().database().checkpointReadLock();
 
         try {
