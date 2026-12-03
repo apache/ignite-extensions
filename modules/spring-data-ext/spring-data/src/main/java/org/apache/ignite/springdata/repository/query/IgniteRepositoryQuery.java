@@ -64,15 +64,14 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.domain.SliceImpl;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.expression.ValueEvaluationContext;
 import org.springframework.data.projection.ProjectionFactory;
 import org.springframework.data.repository.core.RepositoryMetadata;
 import org.springframework.data.repository.query.Parameter;
 import org.springframework.data.repository.query.Parameters;
 import org.springframework.data.repository.query.QueryMethod;
-import org.springframework.data.repository.query.QueryMethodEvaluationContextProvider;
 import org.springframework.data.repository.query.RepositoryQuery;
-import org.springframework.expression.EvaluationContext;
-import org.springframework.expression.ParserContext;
+import org.springframework.data.repository.query.ValueExpressionDelegate;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
 import org.springframework.util.StringUtils;
 
@@ -245,8 +244,8 @@ public class IgniteRepositoryQuery implements RepositoryQuery {
     /** */
     private final SpelExpressionParser expressionParser;
 
-    /** Could provide ExtensionAwareQueryMethodEvaluationContextProvider */
-    private final QueryMethodEvaluationContextProvider queryMethodEvaluationContextProvider;
+    /** Parses query expressions and provides extension-aware evaluation contexts. */
+    private final ValueExpressionDelegate valueExpressionDelegate;
 
     /** Static query configuration. */
     private final DynamicQueryConfig staticQueryConfiguration;
@@ -263,7 +262,7 @@ public class IgniteRepositoryQuery implements RepositoryQuery {
      * @param factory                              Factory.
      * @param cache                                Cache.
      * @param staticQueryConfiguration             the query configuration
-     * @param queryMethodEvaluationContextProvider the query method evaluation context provider
+     * @param valueExpressionDelegate             Query expression parser and evaluation context provider.
      * @param conversionService                    Conversion service.
      */
     public IgniteRepositoryQuery(
@@ -273,7 +272,7 @@ public class IgniteRepositoryQuery implements RepositoryQuery {
         ProjectionFactory factory,
         IgniteCacheProxy<?, ?> cache,
         @Nullable DynamicQueryConfig staticQueryConfiguration,
-        QueryMethodEvaluationContextProvider queryMethodEvaluationContextProvider,
+        ValueExpressionDelegate valueExpressionDelegate,
         ConversionService conversionService) {
         this.metadata = metadata;
         this.mtd = mtd;
@@ -294,7 +293,7 @@ public class IgniteRepositoryQuery implements RepositoryQuery {
             staticReturnStgy = null;
 
         expressionParser = new SpelExpressionParser();
-        this.queryMethodEvaluationContextProvider = queryMethodEvaluationContextProvider;
+        this.valueExpressionDelegate = valueExpressionDelegate;
         this.conversionService = conversionService;
 
         qMethod = getQueryMethod();
@@ -667,8 +666,8 @@ public class IgniteRepositoryQuery implements RepositoryQuery {
         HashMap<String, Integer> methodParams = new HashMap<>();
 
         // create an evaluation context for custom query
-        EvaluationContext qryEvalCtx = queryMethodEvaluationContextProvider
-            .getEvaluationContext(queryMethodParams, values);
+        ValueEvaluationContext qryEvalCtx = valueExpressionDelegate.createValueContextProvider(queryMethodParams)
+            .getEvaluationContext(values);
 
         // By default qryEvalCtx:
         // - make accesible query method parameters by index:
@@ -694,7 +693,7 @@ public class IgniteRepositoryQuery implements RepositoryQuery {
 
             if (p.isExpression()) {
                 // Evaluate SpEl expressions (synthetic parameter value) , example ?#{#customer.firstname}
-                newValues[i] = expressionParser.parseExpression(p.getExpression()).getValue(qryEvalCtx);
+                newValues[i] = p.getExpression().evaluate(qryEvalCtx);
             }
             else {
                 // Extract parameter value by name or position respectively from invoking values
@@ -812,12 +811,10 @@ public class IgniteRepositoryQuery implements RepositoryQuery {
 
             // check if qryStr contains SpEL template expressions and evaluate them if any
             if (qryStr.contains("#{")) {
-                EvaluationContext qryEvalCtx = queryMethodEvaluationContextProvider
-                    .getEvaluationContext(getQueryMethod().getParameters(),
-                        values);
+                ValueEvaluationContext qryEvalCtx = valueExpressionDelegate
+                    .createValueContextProvider(getQueryMethod().getParameters()).getEvaluationContext(values);
 
-                Object eval = expressionParser.parseExpression(qryStr, ParserContext.TEMPLATE_EXPRESSION)
-                    .getValue(qryEvalCtx);
+                Object eval = valueExpressionDelegate.parse(qryStr).evaluate(qryEvalCtx);
 
                 if (!(eval instanceof String)) {
                     throw new IllegalStateException(

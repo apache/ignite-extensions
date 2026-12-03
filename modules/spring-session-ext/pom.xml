@@ -34,12 +34,11 @@
     <url>https://ignite.apache.org</url>
 
     <properties>
-        <spring.session.version>3.5.4</spring.session.version>
-        <spring.security.version>6.5.7</spring.security.version>
+        <spring.session.version>4.2.0</spring.session.version>
+        <spring.security.version>7.2.0</spring.security.version>
         <jakarta.annotation.version>3.0.0</jakarta.annotation.version>
         <assertj.version>3.20.0</assertj.version>
-        <junit.jupiter.version>5.10.2</junit.jupiter.version>
-        <javax.servlet.version>3.0.1</javax.servlet.version>
+        <junit.jupiter.version>6.0.3</junit.jupiter.version>
     </properties>
 
     <dependencyManagement>
@@ -114,7 +113,7 @@
         <!-- https://mvnrepository.com/artifact/org.junit.jupiter/junit-jupiter-api -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>
-            <artifactId>junit-jupiter-api</artifactId>
+            <artifactId>junit-jupiter</artifactId>
             <version>${junit.jupiter.version}</version>
             <scope>test</scope>
         </dependency>
@@ -123,13 +122,6 @@
             <groupId>org.springframework</groupId>
             <artifactId>spring-test</artifactId>
             <scope>test</scope>
-        </dependency>
-
-        <dependency>
-            <groupId>javax.servlet</groupId>
-            <artifactId>javax.servlet-api</artifactId>
-            <version>${javax.servlet.version}</version>
-            <scope>provided</scope>
         </dependency>
 
         <dependency>
@@ -155,7 +147,7 @@
         <dependency>
             <groupId>jakarta.servlet</groupId>
             <artifactId>jakarta.servlet-api</artifactId>
-            <version>6.0.0</version>
+            <version>${jetty-jakarta-servlet-api.version}</version>
         </dependency>
     </dependencies>
 
