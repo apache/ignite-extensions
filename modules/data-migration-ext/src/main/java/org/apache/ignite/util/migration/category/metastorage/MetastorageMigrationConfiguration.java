@@ -39,7 +39,7 @@ public class MetastorageMigrationConfiguration {
         return this;
     }
 
-    /** @return Records filters.. */
+    /** @return Record filters. */
     public List<MetastorageKeyFilter> filters() {
         return Collections.unmodifiableList(filters);
     }

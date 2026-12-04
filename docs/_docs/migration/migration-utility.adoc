@@ -128,7 +128,7 @@ Use `bin/ignite-to-ignite.sh --help` for the complete usage summary. The main op
 |`--cache-group-names a,b` |All user caches |Select cache groups or caches.
 |`--no-cache-create` |`false` |Skips creation of destination caches.
 |`--create-cache-if-not-exists` |`false` |Creates destination caches if only they don't exist.
-|`--move-data-structures true/false` |`true` |Flag to manage migration od data structures.
+|`--move-data-structures true/false` |`true` |Whether to migrate data-structure state.
 |`--no-binary-metadata-create` |`false` |Flag to skip binary metadata migration.
 |`--no-mappings-create` |`false` |Flag to skip type-mapping registration.
 |`--skip-cdc-info` |`false` |Flag to ignore source conflict versions.
@@ -198,7 +198,7 @@ Removing the ZIP from the extensions checkout is optional.
 * Migration does not preserve transaction boundaries and is not atomic.
 * Thin client and connections in general may have their limitations.
 
-For a clean persistent destination, consider disabling on the destination WAL during migratio:
+For a clean persistent destination, consider disabling the destination WAL during migration:
 
 [source,shell]
 ----

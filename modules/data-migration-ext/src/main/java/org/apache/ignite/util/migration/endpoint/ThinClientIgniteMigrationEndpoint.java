@@ -71,12 +71,12 @@ public class ThinClientIgniteMigrationEndpoint implements IgniteMigrationConsume
         Object binary = client.binary();
 
         if (!(binary instanceof ClientBinary))
-            throw new IgniteException("Thin client does not expose its binary metadata handler.");
+            throw typeMismatch("thin-client binary metadata handler", ClientBinary.class, binary);
 
         switch (category) {
             case BINARY_METADATA:
                 if (!(entity instanceof BinaryMetadata))
-                    throw new IgniteException("Expected BinaryMetadata for migration category: " + category);
+                    throw typeMismatch("migration category " + category, BinaryMetadata.class, entity);
 
                 BinaryMetadata metadata = (BinaryMetadata)entity;
 
@@ -86,7 +86,7 @@ public class ThinClientIgniteMigrationEndpoint implements IgniteMigrationConsume
 
             case TYPE_MAPPING:
                 if (!(entity instanceof TypeMappingMigrationEntity))
-                    throw new IgniteException("Expected MigrationTypeMapping for migration category: " + category);
+                    throw typeMismatch("migration category " + category, TypeMappingMigrationEntity.class, entity);
 
                 TypeMappingMigrationEntity mapping = (TypeMappingMigrationEntity)entity;
 
@@ -109,7 +109,8 @@ public class ThinClientIgniteMigrationEndpoint implements IgniteMigrationConsume
 
             case CACHE_CONFIGURATION:
                 if (!(entity instanceof CacheConfigurationMigrationEntity))
-                    throw new IgniteException("Expected CacheConfigurationMigration for migration category: " + category);
+                    throw typeMismatch("migration category " + category, CacheConfigurationMigrationEntity.class,
+                        entity);
 
                 acceptCacheConfiguration((CacheConfigurationMigrationEntity)entity);
 
@@ -190,5 +191,11 @@ public class ThinClientIgniteMigrationEndpoint implements IgniteMigrationConsume
             if (client != null)
                 client.close();
         }
+    }
+
+    /** Creates a type-mismatch exception with the expected and actual classes. */
+    private static IgniteException typeMismatch(String subject, Class<?> expected, Object actual) {
+        return new IgniteException("Unexpected type for " + subject + " [expected=" + expected.getName() +
+            ", actual=" + (actual == null ? "null" : actual.getClass().getName()) + "].");
     }
 }

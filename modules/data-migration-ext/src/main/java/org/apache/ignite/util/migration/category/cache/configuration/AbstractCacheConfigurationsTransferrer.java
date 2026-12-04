@@ -38,7 +38,7 @@ import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 public abstract class AbstractCacheConfigurationsTransferrer<SRC>
     extends AbstractCategoryTransferrer<SRC, CacheConfigurationMigrationEntity> {
     /** Cache configurations migration settings. */
-    protected final CacheMigrationConfiguration mCfg;
+    final CacheMigrationConfiguration mCfg;
 
     /** Whether this transferrer handles user caches. {@code False} selects data-structure caches. */
     private final boolean userCache;
@@ -51,7 +51,7 @@ public abstract class AbstractCacheConfigurationsTransferrer<SRC>
      * @param mCfg Migration settings.
      * @param log Logger.
      */
-    protected AbstractCacheConfigurationsTransferrer(
+    AbstractCacheConfigurationsTransferrer(
         SRC src,
         CacheMigrationConfiguration mCfg,
         boolean userCache,
@@ -69,7 +69,7 @@ public abstract class AbstractCacheConfigurationsTransferrer<SRC>
     }
 
     /** @return Source cache definitions. */
-    protected abstract Collection<CacheConfigurationMigrationEntity> sourceCaches();
+    abstract Collection<CacheConfigurationMigrationEntity> sourceCaches();
 
     /** Prepares selected cache definitions and destination names without transferring them. */
     public void prepare() {
@@ -125,7 +125,7 @@ public abstract class AbstractCacheConfigurationsTransferrer<SRC>
 
         for (CacheConfigurationMigrationEntity cCfg : cacheCfgs) {
             info("Transferred cache configuration [sourceName='" + cCfg.sourceName() + "', destinationName='" +
-                cCfg.configuration().getName() + ", configuration=" + cCfg.configuration() + "].");
+                cCfg.configuration().getName() + "', configuration=" + cCfg.configuration() + "].");
         }
     }
 }

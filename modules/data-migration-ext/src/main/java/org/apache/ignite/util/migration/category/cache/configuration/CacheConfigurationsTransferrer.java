@@ -37,7 +37,7 @@ public class CacheConfigurationsTransferrer extends AbstractCacheConfigurationsT
     }
 
     /** {@inheritDoc} */
-    @Override protected List<CacheConfigurationMigrationEntity> sourceCaches() {
+    @Override List<CacheConfigurationMigrationEntity> sourceCaches() {
         return sourceCaches(origin, CacheType.USER);
     }
 

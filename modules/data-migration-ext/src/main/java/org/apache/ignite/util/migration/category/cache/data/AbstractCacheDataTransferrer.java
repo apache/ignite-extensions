@@ -74,7 +74,7 @@ import org.jetbrains.annotations.Nullable;
  */
 public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategoryTransferrer<SRC, CacheMigrationEntry> {
     /** Progress reporter period in seconds. */
-    private static final int PROGRESS_PERIOD = 20;
+    private static final int PROGRESS_PERIOD = 30;
 
     /** Progress reporter thread name. */
     private static final String REPORTER_THREAD_NAME = "migration-cache-log";
@@ -83,31 +83,31 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
     private static final String WORKER_THREAD_NAME = "cache-data-migration";
 
     /** Migration configuration. */
-    protected final CacheDataMigrationConfiguration mCfg;
+    final CacheDataMigrationConfiguration mCfg;
 
     /** Source cache name to destination cache name. */
-    protected final Map<String, String> cacheNameMap;
+    final Map<String, String> cacheNameMap;
 
     /** Writer batches queue. */
-    protected final BlockingQueue<CacheMigrationBatch> batches;
+    final BlockingQueue<CacheMigrationBatch> batches;
 
     /** Active source query cursors. */
-    protected final Set<QueryCursor<?>> cursors = ConcurrentHashMap.newKeySet();
+    final Set<QueryCursor<?>> cursors = ConcurrentHashMap.newKeySet();
 
     /** Remaining reader workers. */
-    protected final AtomicInteger readers;
+    final AtomicInteger readers;
 
     /** Read entry count. */
-    protected final AtomicLong read = new AtomicLong();
+    final AtomicLong read = new AtomicLong();
 
     /** Written entry count. */
-    protected final AtomicLong written = new AtomicLong();
+    final AtomicLong written = new AtomicLong();
 
     /** Read rate limiter. */
-    protected final BasicRateLimiter readLimiter;
+    final BasicRateLimiter readLimiter;
 
     /** Write rate limiter. */
-    protected final BasicRateLimiter writeLimiter;
+    final BasicRateLimiter writeLimiter;
 
     /** Destination streamers. */
     private @Nullable Map<String, IgniteDataStreamer<Object, Object>> streamers;
@@ -127,7 +127,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
      * @param mCfg Data transfer settings.
      * @param preparedCaches Selected cache configurations.
      */
-    protected AbstractCacheDataTransferrer(
+    AbstractCacheDataTransferrer(
         SRC src,
         IgniteLogger log,
         CacheDataMigrationConfiguration mCfg,
@@ -165,10 +165,15 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
 
         beforeTransfer(dest);
 
-        readers.set(mCfg.readThreads());
+        // Cap concurrent readers when throttling so low read limits do not open excessive scan cursors.
+        int readThreads = mCfg.readLimitInSec() == 0
+            ? mCfg.readThreads()
+            : Math.min(mCfg.readThreads(), mCfg.readLimitInSec());
+
+        readers.set(readThreads);
 
         ExecutorService exec = Executors.newFixedThreadPool(
-            mCfg.readThreads() + mCfg.writeThreads(),
+            readThreads + mCfg.writeThreads(),
             new IgniteThreadFactory(null, WORKER_THREAD_NAME)
         );
 
@@ -187,7 +192,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
                 TimeUnit.SECONDS
             );
 
-            submitReadTasks(exec, mCfg.readThreads(), dest);
+            submitReadTasks(exec, readThreads, dest);
 
             for (int i = 0; i < mCfg.writeThreads(); i++)
                 submitWorker(exec, () -> write(dest));
@@ -228,7 +233,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
     }
 
     /** */
-    protected final void submitWorker(ExecutorService pool, Callable<Void> worker) {
+    final void submitWorker(ExecutorService pool, Callable<Void> worker) {
         try {
             pool.execute(() -> {
                 try {
@@ -254,12 +259,12 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
     }
 
     /** Hook run once, after the empty-selection check and before the worker pools are created. */
-    protected void beforeTransfer(IgniteMigrationConsumer<?> dest) {
+    void beforeTransfer(IgniteMigrationConsumer<?> dest) {
         // No-op.
     }
 
     /** @return Whether the source scan provides entry versions and expiry timestamps. */
-    protected abstract boolean sourceProvidesEntryMetadata();
+    abstract boolean sourceProvidesEntryMetadata();
 
     /**
      * Submits one read task per reader worker.
@@ -268,7 +273,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
      * @param readThreads Number of reader threads.
      * @param dest Migration destination.
      */
-    protected abstract void submitReadTasks(
+    abstract void submitReadTasks(
         ExecutorService exec,
         int readThreads,
         IgniteMigrationConsumer<?> dest
@@ -311,7 +316,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
     }
 
     /** Acquires a single read permit. */
-    protected final void acquireReadPermit() throws InterruptedException {
+    final void acquireReadPermit() throws InterruptedException {
         try {
             readLimiter.acquire(1);
         }
@@ -329,7 +334,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
      * @param batch Current batch buffer.
      * @return The buffer to keep appending to.
      */
-    protected final CacheMigrationBatch addBatchEntry(
+    final CacheMigrationBatch addBatchEntry(
         CacheMigrationBatch batch,
         CacheMigrationEntry item
     ) throws InterruptedException {
@@ -534,9 +539,10 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
             Map<Object, T3<Object, GridCacheVersion, Long>> conflictBatch = new LinkedHashMap<>();
 
             for (CacheMigrationEntry entry : entries) {
-                if (entry.version() == null)
+                if (entry.version() == null) {
                     throw new IgniteException("Thin conflict-aware batch contains entries without versions [cache='" +
                         entryBatch.cacheName + "'].");
+                }
 
                 long expire = mCfg.skipExpireTime() || entry.expireTime() == null ? 0 : entry.expireTime();
 
@@ -585,7 +591,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
     }
 
     /** A batch of entries and their metadata flags, exclusively owned by one reader or writer. */
-    protected static final class CacheMigrationBatch {
+    static final class CacheMigrationBatch {
         /** Destination cache name. */
         private final String cacheName;
 
@@ -613,7 +619,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
         }
 
         /** @return Whether the batch has no entries. */
-        protected boolean isEmpty() {
+        boolean isEmpty() {
             return entries.isEmpty();
         }
     }

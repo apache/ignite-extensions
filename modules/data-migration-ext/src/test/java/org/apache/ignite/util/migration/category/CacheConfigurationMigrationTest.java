@@ -218,7 +218,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
         assertEquals(srcAff.isExcludeNeighbors(), destAff.isExcludeNeighbors());
 
         if (srcAff instanceof CustomAffinityFunction)
-            assertEquals(((CustomAffinityFunction)srcAff).marker(), ((CustomAffinityFunction)destAff).marker());
+            assertEquals(((CustomAffinityFunction)srcAff).marker, ((CustomAffinityFunction)destAff).marker);
 
         // Thin client cache configuration does not expose these cache settings.
         if (srcThick && destThick) {
@@ -568,11 +568,6 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
             super(true, 37);
 
             marker = "custom-affinity";
-        }
-
-        /** Returns a custom affinity property. */
-        public String marker() {
-            return marker;
         }
     }
 }

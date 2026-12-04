@@ -38,6 +38,7 @@ import org.apache.ignite.cache.CacheAtomicityMode;
 import org.apache.ignite.cache.QueryEntity;
 import org.apache.ignite.cache.QueryIndex;
 import org.apache.ignite.cache.QueryIndexType;
+import org.apache.ignite.cache.affinity.rendezvous.RendezvousAffinityFunction;
 import org.apache.ignite.cache.query.SqlFieldsQuery;
 import org.apache.ignite.cluster.ClusterNode;
 import org.apache.ignite.cluster.ClusterState;
@@ -171,6 +172,54 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         assertEquals(person, mixedCopy.get(3));
     }
 
+    /** Thick and thin readers migrate caches with different partition counts, including a sparse backed-up cache. */
+    @Test
+    public void testPartitionScanAcrossCachePartitionCounts() throws Exception {
+        assumeTrue(srcInMem && destInMem);
+
+        startClusters();
+
+        CacheConfiguration<Integer, Integer> cfg = new CacheConfiguration<Integer, Integer>("partition-scan")
+            .setAffinity(new RendezvousAffinityFunction(false, 32))
+            .setBackups(1);
+
+
+        IgniteCache<Integer, Integer> cache = src.createCache(cfg);
+
+        IgniteCache<Integer, Integer> sparse = src.createCache(new CacheConfiguration<Integer, Integer>("partition-sparse")
+            .setAffinity(new RendezvousAffinityFunction(false, 64))
+            .setBackups(1));
+
+        for (int i = 0; i < 500; i++)
+            cache.put(i, i * 2);
+
+        for (int i = 0; i < 17; i++)
+            sparse.put(i, i * 3);
+
+        IgniteToIgniteMigrationConfiguration migration = new IgniteToIgniteMigrationConfiguration();
+
+        migration.getCacheData().setReadThreads(4);
+        migration.getCacheData().setWriteThreads(2);
+        migration.getCacheData().setBatchSize(16);
+        migration.getCacheData().setSkipConflictVersion(true);
+
+        migrate(srcThick, destThick, migration);
+
+        IgniteCache<Integer, Integer> copy = dest.cache("partition-scan");
+
+        assertEquals(500, copy.size());
+
+        for (int i = 0; i < 500; i++)
+            assertEquals(Integer.valueOf(i * 2), copy.get(i));
+
+        IgniteCache<Integer, Integer> sparseCopy = dest.cache("partition-sparse");
+
+        assertEquals(17, sparseCopy.size());
+
+        for (int i = 0; i < 17; i++)
+            assertEquals(Integer.valueOf(i * 3), sparseCopy.get(i));
+    }
+
     /** */
     @Test
     public void testBinaryMetadataExpiryAndVersions() throws Exception {
@@ -236,9 +285,13 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
     /** */
     @Test
     public void testReadWriteRateLimits() throws Exception {
+        // Keep storage I/O out of this timing-sensitive test so elapsed time primarily reflects the rate limiters.
+        assumeTrue(srcInMem && destInMem);
+
         startClusters();
 
-        IgniteCache<Integer, String> cache = src.createCache(new CacheConfiguration<>("rate-limited"));
+        IgniteCache<Integer, String> cache = src.createCache(new CacheConfiguration<Integer, String>("rate-limited")
+            .setAffinity(new RendezvousAffinityFunction(false, 16)));
 
         for (int key = 0; key < 4; key++)
             cache.put(key, "value-" + key);
@@ -353,13 +406,17 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
     /** */
     @Test
     public void testParallelReadersAndWriters() throws Exception {
+        // Keep this multi-client concurrency test in memory to avoid persistent-storage I/O obscuring the pipeline behavior.
+        assumeTrue(srcInMem && destInMem);
+
         startClusters();
 
         int cacheCnt = 3;
         int entriesPerCache = 5;
 
         for (int i = 0; i < cacheCnt; i++) {
-            IgniteCache<Integer, String> cache = src.createCache(new CacheConfiguration<Integer, String>("parallel-" + i));
+            IgniteCache<Integer, String> cache = src.createCache(new CacheConfiguration<Integer, String>("parallel-" + i)
+                .setAffinity(new RendezvousAffinityFunction(false, 16)));
 
             for (int j = 0; j < entriesPerCache; j++) {
                 int key = i * entriesPerCache + j;

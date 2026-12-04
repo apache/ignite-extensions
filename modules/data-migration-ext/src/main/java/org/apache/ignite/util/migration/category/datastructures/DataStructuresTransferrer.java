@@ -121,7 +121,7 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
          * @param cfg Data transfer settings.
          * @param caches Selected data-structure backing caches.
          */
-        DataTransferrer(
+        private DataTransferrer(
             IgniteEx src,
             IgniteLogger log,
             CacheDataMigrationConfiguration cfg,

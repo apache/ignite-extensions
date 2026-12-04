@@ -67,7 +67,7 @@ public class ThickClientIgniteMigrationEndpoint implements IgniteMigrationConsum
         switch (category) {
             case BINARY_METADATA:
                 if (!(entity instanceof BinaryMetadata metadata))
-                    throw new IgniteException("Expected BinaryMetadata for migration category: " + category);
+                    throw typeMismatch("migration category " + category, BinaryMetadata.class, entity);
 
                 ig.context().cacheObjects().binaryContext().updateMetadata(metadata.typeId(), metadata, false);
 
@@ -75,7 +75,7 @@ public class ThickClientIgniteMigrationEndpoint implements IgniteMigrationConsum
 
             case TYPE_MAPPING:
                 if (!(entity instanceof TypeMappingMigrationEntity mapping))
-                    throw new IgniteException("Expected MigrationTypeMapping for migration category: " + category);
+                    throw typeMismatch("migration category " + category, TypeMappingMigrationEntity.class, entity);
 
                 ig.context().cacheObjects().binaryContext().registerUserClassName(
                     mapping.typeId(),
@@ -89,7 +89,8 @@ public class ThickClientIgniteMigrationEndpoint implements IgniteMigrationConsum
 
             case CACHE_CONFIGURATION:
                 if (!(entity instanceof CacheConfigurationMigrationEntity))
-                    throw new IgniteException("Expected CacheConfigurationMigration for migration category: " + category);
+                    throw typeMismatch("migration category " + category, CacheConfigurationMigrationEntity.class,
+                        entity);
 
                 acceptCacheConfiguration((CacheConfigurationMigrationEntity)entity);
 
@@ -97,10 +98,13 @@ public class ThickClientIgniteMigrationEndpoint implements IgniteMigrationConsum
 
             case METASTORAGE_ENTRY:
                 if (!(entity instanceof Map.Entry<?, ?> entry))
-                    throw new IgniteException("Expected Map.Entry for migration category: " + category);
+                    throw typeMismatch("migration category " + category, Map.Entry.class, entity);
 
-                if (!(entry.getKey() instanceof String) || !(entry.getValue() instanceof Serializable))
-                    throw new IgniteException("Expected a string key and serializable value for migration category: " + category);
+                if (!(entry.getKey() instanceof String))
+                    throw typeMismatch("metastorage entry key", String.class, entry.getKey());
+
+                if (!(entry.getValue() instanceof Serializable))
+                    throw typeMismatch("metastorage entry value", Serializable.class, entry.getValue());
 
                 try {
                     ig.context().distributedMetastorage().write((String)entry.getKey(), (Serializable)entry.getValue());
@@ -112,7 +116,7 @@ public class ThickClientIgniteMigrationEndpoint implements IgniteMigrationConsum
                 return;
 
             case CACHE_ENTRY:
-                throw new IgniteException("Direct cache entry acceptance is not supported. Use origin() for optimized writed.");
+                throw new IgniteException("Direct cache entry acceptance is not supported. Use origin() for optimized writes.");
 
             default:
                 throw new IgniteException("Destination does not accept migration category: " + category);
@@ -178,5 +182,11 @@ public class ThickClientIgniteMigrationEndpoint implements IgniteMigrationConsum
             if (ig != null)
                 ig.close();
         }
+    }
+
+    /** Creates a type-mismatch exception with the expected and actual classes. */
+    private static IgniteException typeMismatch(String subject, Class<?> expected, Object actual) {
+        return new IgniteException("Unexpected type for " + subject + " [expected=" + expected.getName() +
+            ", actual=" + (actual == null ? "null" : actual.getClass().getName()) + "].");
     }
 }

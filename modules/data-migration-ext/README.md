@@ -29,5 +29,5 @@ The ZIP can be removed from the extensions checkout after installation if it is 
 The launcher is installed at `$IGNITE_HOME/bin/ignite-to-ignite.sh`, the extension JAR at
 `$IGNITE_HOME/libs/data-migration-ext`, and examples at `$IGNITE_HOME/examples/config/migration`.
 
-See the [Data Migration Extension documentation](../../docs/_docs/data-migration/data-migration.adoc) for usage,
+See the [Data Migration Extension documentation](../../docs/_docs/migration/migration-utility.adoc) for usage,
 configuration, and limitations.

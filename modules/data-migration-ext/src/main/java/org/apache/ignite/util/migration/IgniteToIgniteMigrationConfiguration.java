@@ -72,7 +72,7 @@ public class IgniteToIgniteMigrationConfiguration {
 
     /**
      * @param log Logger.
-     * @return MIgration configuration.
+     * @return Migration configuration.
      */
     public IgniteToIgniteMigrationConfiguration logger(IgniteLogger log) {
         this.log = log;

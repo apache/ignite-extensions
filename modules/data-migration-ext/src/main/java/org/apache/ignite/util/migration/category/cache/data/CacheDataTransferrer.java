@@ -26,7 +26,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -51,11 +50,14 @@ import static org.apache.ignite.internal.processors.cache.query.GridCacheQueryTy
 
 /** */
 public class CacheDataTransferrer extends AbstractCacheDataTransferrer<IgniteEx> {
-    /** Partitions not yet assigned to a reader. */
-    private final ConcurrentLinkedQueue<T2<String, Integer>> partitionsToRead = new ConcurrentLinkedQueue<>();
+    /** Maximum incomplete cache batches a reader may keep before queuing the oldest batch for writing. */
+    private static final int MAX_PENDING_CACHE_BATCHES_PER_READER = 8;
 
-    /** Total source partitions selected for transfer. */
-    private int partsCnt;
+    /** Number of partition tasks generated at a time. */
+    private static final int PARTITION_TASK_CHUNK_SIZE = 256;
+
+    /** Lazily generated partition tasks. */
+    private PartitionTaskScheduler partitionTasks;
 
     /** Completed partition scans. */
     private final AtomicInteger completed = new AtomicInteger();
@@ -63,7 +65,7 @@ public class CacheDataTransferrer extends AbstractCacheDataTransferrer<IgniteEx>
     /**
      * @param src Connected source.
      * @param log Logger.
-     * @param cfg Migration configuration[.
+     * @param cfg Migration configuration.
      * @param preparedCaches Selected cache configurations.
      */
     public CacheDataTransferrer(
@@ -87,36 +89,57 @@ public class CacheDataTransferrer extends AbstractCacheDataTransferrer<IgniteEx>
     }
 
     /** {@inheritDoc} */
-    @Override protected boolean sourceProvidesEntryMetadata() {
+    @Override boolean sourceProvidesEntryMetadata() {
         return true;
     }
 
     /** {@inheritDoc} */
-    @Override protected void beforeTransfer(IgniteMigrationConsumer<?> dest) {
-        List<T2<String, Integer>> parts = partitions(origin, cacheNameMap.keySet());
+    @Override void beforeTransfer(IgniteMigrationConsumer<?> dest) {
+        partitionTasks = new PartitionTaskScheduler(origin, cacheNameMap.keySet());
 
-        partitionsToRead.addAll(parts);
-
-        partsCnt = parts.size();
+        info("Prepared source partition scans [partitions=" + partitionTasks.taskCnt + ", caches=" +
+            cacheNameMap.size() + "].");
     }
 
     /** {@inheritDoc} */
-    @Override protected void submitReadTasks(ExecutorService exec, int readThreads, IgniteMigrationConsumer<?> dest) {
+    @Override void submitReadTasks(ExecutorService exec, int readThreads, IgniteMigrationConsumer<?> dest) {
         for (int i = 0; i < readThreads; i++)
             submitWorker(exec, this::read);
     }
 
-    /**[х */
+    /** Reads source partitions and queues cache batches for writing. */
     private Void read() throws InterruptedException {
         try {
             T2<String, Integer> task;
+            Map<String, CacheMigrationBatch> pendingBatches = new LinkedHashMap<>();
 
-            while ((task = partitionsToRead.poll()) != null) {
+            while ((task = partitionTasks.poll()) != null) {
                 if (Thread.currentThread().isInterrupted())
                     throw new InterruptedException();
 
-                readPartition(task);
+                String cache = task.get1();
+
+                CacheMigrationBatch batch = pendingBatches.remove(cache);
+
+                if (batch == null)
+                    batch = new CacheMigrationBatch(cacheNameMap.get(cache), mCfg.batchSize());
+
+                batch = readPartition(cache, task.get2(), batch);
+
+                if (!batch.isEmpty())
+                    pendingBatches.put(cache, batch);
+
+                if (pendingBatches.size() > MAX_PENDING_CACHE_BATCHES_PER_READER) {
+                    Map.Entry<String, CacheMigrationBatch> eldest = pendingBatches.entrySet().iterator().next();
+
+                    batches.put(eldest.getValue());
+
+                    pendingBatches.remove(eldest.getKey());
+                }
             }
+
+            for (CacheMigrationBatch batch : pendingBatches.values())
+                batches.put(batch);
 
             return null;
         }
@@ -126,20 +149,19 @@ public class CacheDataTransferrer extends AbstractCacheDataTransferrer<IgniteEx>
     }
 
     /** */
-    private void readPartition(T2<String, Integer> cacheAndPart) throws InterruptedException {
+    private CacheMigrationBatch readPartition(
+        String cache,
+        int part,
+        CacheMigrationBatch batch
+    ) throws InterruptedException {
         long start = System.nanoTime();
 
-        String cache = cacheAndPart.get1();
-        int part = cacheAndPart.get2();
         long cnt = 0;
 
-        String destCache = cacheNameMap.get(cache);
+        if (log.isDebugEnabled())
+            log.debug("Reading source partition [cache='" + cache + "', partition=" + part + "].");
 
-        CacheMigrationBatch batch = new CacheMigrationBatch(destCache, mCfg.batchSize());
-
-        info("Reading partition [cache='" + cache + "', partition=" + part + "].");
-
-        QueryCursor<CacheMigrationEntry> cursor = readCursor(origin, cache, part);
+        QueryCursor<CacheMigrationEntry> cursor = readCursor(origin, cache, part, mCfg.skipExpireTime());
 
         cursors.add(cursor);
 
@@ -163,85 +185,164 @@ public class CacheDataTransferrer extends AbstractCacheDataTransferrer<IgniteEx>
             cursors.remove(cursor);
         }
 
-        if (!batch.isEmpty())
-            batches.put(batch);
+        int completedCnt = completed.incrementAndGet();
 
-        info("Finished partition [cache='" + cache + "', partition=" + part +
-            ", entries=" + cnt + ", elapsedMs=" + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) +
-            ", completed=" + completed.incrementAndGet() + ", total=" + partsCnt + "].");
+        if (log.isDebugEnabled()) {
+            log.debug("Finished source partition [cache='" + cache + "', partition=" + part +
+                ", entries=" + cnt + ", elapsedMs=" + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) +
+                ", completed=" + completedCnt + ", total=" + partitionTasks.taskCnt + "].");
+        }
+
+        if (completedCnt == partitionTasks.taskCnt)
+            info("Finished source partition scans [partitions=" + partitionTasks.taskCnt + ", entries=" + read.get() + "].");
+
+        return batch;
     }
 
-    /** Partitions in round-robin by primary node. */
-    private static List<T2<String, Integer>> partitions(IgniteEx src, Collection<String> cacheNames) {
-        Map<UUID, Deque<T2<String, Integer>>> byNode = new LinkedHashMap<>();
+    /**
+     * Lazily creates bounded task windows and interleaves each by primary node to spread scans across source servers
+     * without materializing tasks for every partition at once.
+     */
+    private static final class PartitionTaskScheduler {
+        /** Source caches and their affinity functions. */
+        private final List<T2<String, Affinity<?>>> caches = new ArrayList<>();
 
-        for (String cache : cacheNames) {
-            Affinity<?> aff = src.affinity(cache);
+        /** Number of source partition tasks. */
+        private final int taskCnt;
 
-            for (int p = 0; p < aff.partitions(); p++)
-                byNode.computeIfAbsent(aff.mapPartitionToNode(p).id(), k -> new ArrayDeque<>()).add(new T2<>(cache, p));
+        /** Pending tasks in the current bounded window. */
+        private final Deque<T2<String, Integer>> ready = new ArrayDeque<>();
+
+        /** Node groups in the current window. */
+        private final List<Deque<T2<String, Integer>>> byNode = new ArrayList<>();
+
+        /** Cache index of the next source partition. */
+        private int cacheIdx;
+
+        /** Partition index of the next source partition. */
+        private int partIdx;
+
+        /** Number of tasks already generated. */
+        private int generated;
+
+        /** @param src Source cluster. @param cacheNames Selected cache names. */
+        private PartitionTaskScheduler(IgniteEx src, Collection<String> cacheNames) {
+            int cnt = 0;
+
+            for (String cache : cacheNames) {
+                Affinity<?> aff = src.affinity(cache);
+
+                caches.add(new T2<>(cache, aff));
+
+                cnt += aff.partitions();
+            }
+
+            taskCnt = cnt;
         }
 
-        List<T2<String, Integer>> res = new ArrayList<>();
-        boolean added = true;
+        /** @return Next task, or {@code null} if exhausted. */
+        private synchronized T2<String, Integer> poll() {
+            while (ready.isEmpty() && generated < taskCnt)
+                fillWindow();
 
-        while (added) {
-            added = false;
+            return ready.pollFirst();
+        }
 
-            for (Deque<T2<String, Integer>> parts : byNode.values()) {
-                if (!parts.isEmpty()) {
-                    res.add(parts.removeFirst());
+        /** Generates at most one bounded window of source partition tasks. */
+        private void fillWindow() {
+            Map<UUID, Deque<T2<String, Integer>>> windowByNode = new LinkedHashMap<>();
 
-                    added = true;
+            int windowSize = 0;
+
+            while (windowSize < PARTITION_TASK_CHUNK_SIZE && generated < taskCnt) {
+                T2<String, Affinity<?>> cache = caches.get(cacheIdx);
+
+                Affinity<?> aff = cache.get2();
+
+                int part = partIdx++;
+
+                if (partIdx == aff.partitions()) {
+                    cacheIdx++;
+
+                    partIdx = 0;
+                }
+
+                UUID primary = aff.mapPartitionToNode(part).id();
+
+                windowByNode.computeIfAbsent(primary, id -> new ArrayDeque<>()).add(new T2<>(cache.get1(), part));
+
+                windowSize++;
+
+                generated++;
+            }
+
+            byNode.clear();
+            byNode.addAll(windowByNode.values());
+
+            boolean added;
+
+            do {
+                added = false;
+
+                for (Deque<T2<String, Integer>> parts : byNode) {
+                    if (!parts.isEmpty()) {
+                        ready.addLast(parts.removeFirst());
+
+                        added = true;
+                    }
                 }
             }
+            while (added);
         }
-
-        return res;
     }
 
     /** */
     @SuppressWarnings("unchecked")
-    QueryCursor<CacheMigrationEntry> readCursor(IgniteEx ig, String cache, int part) {
-        openSourceCache(ig, cache);
+    private static QueryCursor<CacheMigrationEntry> readCursor(
+        IgniteEx ig,
+        String cache,
+        int part,
+        boolean skipExpireTime
+    ) {
+        // Ensures the source cache is open and started before scanning it.
+        try {
+            ig.context().cache().getOrStartCache(cache);
+        }
+        catch (IgniteCheckedException e) {
+            throw new IgniteException("Failed to open source cache [cache='" + cache + "'].", e);
+        }
 
-        GridCacheContext<Object, Object> ctx = ig.cachex(cache).context();
+        GridCacheContext<Object, Object> cCtx = ig.cachex(cache).context();
 
         return new QueryCursorImpl<>(() -> {
             try {
                 ClusterNode primaryNode = ig.affinity(cache).mapPartitionToNode(part);
 
-                CacheQuery<CacheMigrationEntry> qry = ctx.queries().createScanQuery(
+                CacheQuery<CacheMigrationEntry> qry = cCtx.queries().createScanQuery(
                     null,
-                    new CacheEntryMigrationReader(cache, mCfg.skipExpireTime()),
+                    new CacheEntryMigrationReader(cache, skipExpireTime),
                     part,
                     true,
                     false,
                     Collections.emptySet()
                 );
 
-                qry.pageSize(mCfg.batchSize());
-
-                return ctx.kernalContext().query().executeQuery(SCAN, cache, ctx,
+                return cCtx.kernalContext().query().executeQuery(
+                    SCAN,
+                    cache,
+                    cCtx,
                     new IgniteOutClosureX<GridCloseableIterator<CacheMigrationEntry>>() {
-                        @Override public GridCloseableIterator<CacheMigrationEntry> applyx() throws IgniteCheckedException {
-                            return ctx.queries().scanQueryDistributed(qry, Collections.singleton(primaryNode));
+                        @Override
+                        public GridCloseableIterator<CacheMigrationEntry> applyx() throws IgniteCheckedException {
+                            return cCtx.queries().scanQueryDistributed(qry, Collections.singleton(primaryNode));
                         }
-                    }, true);
+                    },
+                    true
+                );
             }
             catch (IgniteCheckedException e) {
                 throw new IgniteException("Failed to scan source partition [cache='" + cache + "'].", e);
             }
         });
-    }
-
-    /** Ensures the source cache is open and started before scanning it. */
-    private static void openSourceCache(IgniteEx ig, String name) {
-        try {
-            ig.context().cache().getOrStartCache(name);
-        }
-        catch (IgniteCheckedException e) {
-            throw new IgniteException("Failed to open source cache [cache='" + name + "'].", e);
-        }
     }
 }

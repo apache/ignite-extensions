@@ -24,7 +24,7 @@ public interface IgniteMigrationConsumer<T> extends IgniteMigrationOrigin<T> {
     /**
      * Accepts one transferred entity.
      *
-     * @param <ENTITY> Type of entty to transfer.
+     * @param <ENTITY> Type of entity to transfer.
      * @param category Data category.
      * @param entity Entity to accept.
      */
@@ -33,7 +33,7 @@ public interface IgniteMigrationConsumer<T> extends IgniteMigrationOrigin<T> {
     /**
      * Accepts a batch of transferred entities.
      *
-     * @param <ENTITY> Type of entty to transfer.
+     * @param <ENTITY> Type of entity to transfer.
      * @param category Data category.
      * @param entities Entities to accept.
      */

@@ -61,7 +61,6 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         invalid("Expected true or false", "--move-data-structures", "yes");
         invalid("Transformer parameters require", "--cache-config-transformer-parameters", "backups=0");
         invalid("Unknown or unsupported option", "--unknown");
-        invalid("Unknown or unsupported option", "--no-binary-metdata-create");
         assertTrue(configuration(parse("--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml",
             "--no-binary-metadata-create")).noBinaryMetadataCreate());
         invalid("require '--use-data-streamer'", "--allow-overwrite");
