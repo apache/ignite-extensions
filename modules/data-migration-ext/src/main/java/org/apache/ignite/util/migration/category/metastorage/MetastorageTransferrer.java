@@ -71,7 +71,7 @@ public class MetastorageTransferrer extends AbstractCategoryTransferrer<IgniteEx
 
         try {
             origin.context().distributedMetastorage().iterate("", (key, val) -> {
-                if (!portable(key) || filters.stream().anyMatch(filter -> filter.test(key))) {
+                if (!portable(key, hasSqlSchemas) || filters.stream().anyMatch(filter -> filter.test(key))) {
                     info("Skipped distributed metastorage entry [key='" + key + "', reason='filtered out'].");
 
                     return;
@@ -91,7 +91,7 @@ public class MetastorageTransferrer extends AbstractCategoryTransferrer<IgniteEx
     }
 
     /** @return Whether the key can be copied by the portability filter. */
-    private boolean portable(String key) {
+    private static boolean portable(String key, boolean hasSqlSchemas) {
         String normalized = key.toLowerCase(Locale.ROOT);
 
         return !CLUSTER_ID_TAG_KEY.equals(normalized) && !GRACEFUL_SHUTDOWN_KEY.equals(normalized) &&

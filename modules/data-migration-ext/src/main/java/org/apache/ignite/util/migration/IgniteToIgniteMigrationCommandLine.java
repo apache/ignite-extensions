@@ -82,7 +82,7 @@ public class IgniteToIgniteMigrationCommandLine {
      * @param args Application arguments.
      * @return Result code.
      */
-    public static int run(String... args) {
+    static int run(String... args) {
         if (args.length == 1 && (isHelp(args[0]) || "--help".equals(args[0]))) {
             usage();
 
