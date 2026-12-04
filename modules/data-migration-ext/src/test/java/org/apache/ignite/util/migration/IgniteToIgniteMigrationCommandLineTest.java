@@ -37,6 +37,11 @@ import static org.junit.Assert.assertThrows;
 
 /** */
 public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTest {
+    /** Connection arguments used by invalid-option tests. */
+    private static final List<String> DEFAULT_CONNECTION_ARGS = List.of(
+        "--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml"
+    );
+
     /** Destination provided by the custom CLI endpoint test. */
     private static IgniteMigrationConsumer<?> commandLineDestination;
 
@@ -274,6 +279,17 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         assertEquals("value", dest.cache("custom-destination").get(1));
     }
 
+    /** */
+    private static void invalid(String msg, String... args) {
+        List<String> all = new ArrayList<>(DEFAULT_CONNECTION_ARGS);
+
+        all.addAll(Arrays.asList(args));
+
+        IllegalArgumentException err = assertThrows(IllegalArgumentException.class, () -> parse(all.toArray(new String[0])));
+
+        assertTrue(err.getMessage(), err.getMessage().contains(msg));
+    }
+
     /** Configurable destination-aware transformer used by the CLI test. */
     public static class BiTestTransformer
         implements BiFunction<IgniteConfiguration, CacheConfiguration<?, ?>, CacheConfiguration<?, ?>> {
@@ -331,18 +347,5 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         @Override public <ENTITY> void accept(IgniteMigrationCategory category, ENTITY entity) {
             delegate.accept(category, entity);
         }
-    }
-
-    /** */
-    private static void invalid(String msg, String... args) {
-        List<String> all = new ArrayList<>(Arrays.asList("--src-client-node-config", "src.xml",
-            "--dest-client-node-config", "dest.xml"));
-
-        all.addAll(Arrays.asList(args));
-
-        IllegalArgumentException err = assertThrows(IllegalArgumentException.class,
-            () -> parse(all.toArray(new String[0])));
-
-        assertTrue(err.getMessage(), err.getMessage().contains(msg));
     }
 }

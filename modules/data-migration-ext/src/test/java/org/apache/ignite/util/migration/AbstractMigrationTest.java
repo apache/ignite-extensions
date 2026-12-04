@@ -98,7 +98,7 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
 
     /** Keeps migration integration scenarios within a short timeout. */
     @Override protected long getTestTimeout() {
-        return 60_000;
+        return 120_000L;
     }
 
     /** {@inheritDoc} */

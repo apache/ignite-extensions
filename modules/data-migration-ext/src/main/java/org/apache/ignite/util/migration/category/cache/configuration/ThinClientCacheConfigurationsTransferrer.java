@@ -43,7 +43,7 @@ public class ThinClientCacheConfigurationsTransferrer extends AbstractCacheConfi
     }
 
     /** {@inheritDoc} */
-    @Override protected List<CacheConfigurationMigrationEntity> sourceCaches() {
+    @Override List<CacheConfigurationMigrationEntity> sourceCaches() {
         List<CacheConfigurationMigrationEntity> res = new ArrayList<>();
 
         for (String name : origin.cacheNames()) {

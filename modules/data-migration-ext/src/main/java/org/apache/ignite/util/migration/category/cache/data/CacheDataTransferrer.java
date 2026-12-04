@@ -27,7 +27,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.ignite.IgniteCheckedException;
 import org.apache.ignite.IgniteException;
@@ -154,13 +153,6 @@ public class CacheDataTransferrer extends AbstractCacheDataTransferrer<IgniteEx>
         int part,
         CacheMigrationBatch batch
     ) throws InterruptedException {
-        long start = System.nanoTime();
-
-        long cnt = 0;
-
-        if (log.isDebugEnabled())
-            log.debug("Reading source partition [cache='" + cache + "', partition=" + part + "].");
-
         QueryCursor<CacheMigrationEntry> cursor = readCursor(origin, cache, part, mCfg.skipExpireTime());
 
         cursors.add(cursor);
@@ -176,7 +168,6 @@ public class CacheDataTransferrer extends AbstractCacheDataTransferrer<IgniteEx>
                 acquireReadPermit();
 
                 read.incrementAndGet();
-                cnt++;
 
                 batch = addBatchEntry(batch, item);
             }
@@ -185,18 +176,59 @@ public class CacheDataTransferrer extends AbstractCacheDataTransferrer<IgniteEx>
             cursors.remove(cursor);
         }
 
-        int completedCnt = completed.incrementAndGet();
-
-        if (log.isDebugEnabled()) {
-            log.debug("Finished source partition [cache='" + cache + "', partition=" + part +
-                ", entries=" + cnt + ", elapsedMs=" + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) +
-                ", completed=" + completedCnt + ", total=" + partitionTasks.taskCnt + "].");
-        }
-
-        if (completedCnt == partitionTasks.taskCnt)
+        if (completed.incrementAndGet() == partitionTasks.taskCnt)
             info("Finished source partition scans [partitions=" + partitionTasks.taskCnt + ", entries=" + read.get() + "].");
 
         return batch;
+    }
+
+    /** */
+    @SuppressWarnings("unchecked")
+    private static QueryCursor<CacheMigrationEntry> readCursor(
+        IgniteEx ig,
+        String cache,
+        int part,
+        boolean skipExpireTime
+    ) {
+        // Ensures the source cache is open and started before scanning it.
+        try {
+            ig.context().cache().getOrStartCache(cache);
+        }
+        catch (IgniteCheckedException e) {
+            throw new IgniteException("Failed to open source cache [cache='" + cache + "'].", e);
+        }
+
+        GridCacheContext<Object, Object> cCtx = ig.cachex(cache).context();
+
+        return new QueryCursorImpl<>(() -> {
+            try {
+                ClusterNode primaryNode = ig.affinity(cache).mapPartitionToNode(part);
+
+                CacheQuery<CacheMigrationEntry> qry = cCtx.queries().createScanQuery(
+                    null,
+                    new CacheEntryMigrationReader(cache, skipExpireTime),
+                    part,
+                    true,
+                    false,
+                    Collections.emptySet()
+                );
+
+                return cCtx.kernalContext().query().executeQuery(
+                    SCAN,
+                    cache,
+                    cCtx,
+                    new IgniteOutClosureX<GridCloseableIterator<CacheMigrationEntry>>() {
+                        @Override public GridCloseableIterator<CacheMigrationEntry> applyx() throws IgniteCheckedException {
+                            return cCtx.queries().scanQueryDistributed(qry, Collections.singleton(primaryNode));
+                        }
+                    },
+                    true
+                );
+            }
+            catch (IgniteCheckedException e) {
+                throw new IgniteException("Failed to scan source partition [cache='" + cache + "'].", e);
+            }
+        });
     }
 
     /**
@@ -294,55 +326,5 @@ public class CacheDataTransferrer extends AbstractCacheDataTransferrer<IgniteEx>
             }
             while (added);
         }
-    }
-
-    /** */
-    @SuppressWarnings("unchecked")
-    private static QueryCursor<CacheMigrationEntry> readCursor(
-        IgniteEx ig,
-        String cache,
-        int part,
-        boolean skipExpireTime
-    ) {
-        // Ensures the source cache is open and started before scanning it.
-        try {
-            ig.context().cache().getOrStartCache(cache);
-        }
-        catch (IgniteCheckedException e) {
-            throw new IgniteException("Failed to open source cache [cache='" + cache + "'].", e);
-        }
-
-        GridCacheContext<Object, Object> cCtx = ig.cachex(cache).context();
-
-        return new QueryCursorImpl<>(() -> {
-            try {
-                ClusterNode primaryNode = ig.affinity(cache).mapPartitionToNode(part);
-
-                CacheQuery<CacheMigrationEntry> qry = cCtx.queries().createScanQuery(
-                    null,
-                    new CacheEntryMigrationReader(cache, skipExpireTime),
-                    part,
-                    true,
-                    false,
-                    Collections.emptySet()
-                );
-
-                return cCtx.kernalContext().query().executeQuery(
-                    SCAN,
-                    cache,
-                    cCtx,
-                    new IgniteOutClosureX<GridCloseableIterator<CacheMigrationEntry>>() {
-                        @Override
-                        public GridCloseableIterator<CacheMigrationEntry> applyx() throws IgniteCheckedException {
-                            return cCtx.queries().scanQueryDistributed(qry, Collections.singleton(primaryNode));
-                        }
-                    },
-                    true
-                );
-            }
-            catch (IgniteCheckedException e) {
-                throw new IgniteException("Failed to scan source partition [cache='" + cache + "'].", e);
-            }
-        });
     }
 }

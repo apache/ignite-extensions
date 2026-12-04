@@ -140,9 +140,11 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         mixed.put(2, 20);
 
         CustomData person = new CustomData("Alice", 30, "London");
+
         mixed.put(3, person);
 
         UUID id = UUID.randomUUID();
+
         byte[] bytes = {1, 2, 3};
 
         mixed.put(4, id);
@@ -182,7 +184,6 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         CacheConfiguration<Integer, Integer> cfg = new CacheConfiguration<Integer, Integer>("partition-scan")
             .setAffinity(new RendezvousAffinityFunction(false, 32))
             .setBackups(1);
-
 
         IgniteCache<Integer, Integer> cache = src.createCache(cfg);
 
@@ -618,6 +619,35 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         assertEquals(3, (int)destCache.get(1));
     }
 
+    /** Reads a cache row while holding the checkpoint lock. */
+    private static T2<Long, GridCacheVersion> row(IgniteEx client, String name, Object key) {
+        return client.compute(client.cluster().forNode(client.affinity(name).mapKeyToNode(key)))
+            .call((IgniteCallable<T2<Long, GridCacheVersion>>)() -> {
+                CacheDataRow row = localRow((IgniteEx)org.apache.ignite.Ignition.localIgnite(), name, key);
+
+                return new T2<>(row.expireTime(), row.version().conflictVersion());
+            });
+    }
+
+    /** Reads a cache row while holding the checkpoint lock on its owning node. */
+    private static CacheDataRow localRow(IgniteEx node, String name, Object key) throws Exception {
+        GridCacheContext<Object, Object> ctx = node.cachex(name).context();
+
+        ctx.shared().database().checkpointReadLock();
+
+        try {
+            return ctx.offheap().read(ctx, ctx.toCacheKeyObject(key));
+        }
+        finally {
+            ctx.shared().database().checkpointReadUnlock();
+        }
+    }
+
+    /** Executes SQL against the PUBLIC schema. */
+    private static List<List<?>> sql(IgniteEx node, String sql) {
+        return node.context().query().querySqlFields(new SqlFieldsQuery(sql).setSchema("PUBLIC"), false).getAll();
+    }
+
     /** Installs a conflict resolver with distinct source and destination data center IDs. */
     private static class TestConflictResolverPluginProvider extends AbstractTestPluginProvider {
         /** {@inheritDoc} */
@@ -677,34 +707,5 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
 
             return res;
         }
-    }
-
-    /** Reads a cache row while holding the checkpoint lock. */
-    private static T2<Long, GridCacheVersion> row(IgniteEx client, String name, Object key) {
-        return client.compute(client.cluster().forNode(client.affinity(name).mapKeyToNode(key)))
-            .call((IgniteCallable<T2<Long, GridCacheVersion>>)() -> {
-                CacheDataRow row = localRow((IgniteEx)org.apache.ignite.Ignition.localIgnite(), name, key);
-
-                return new T2<>(row.expireTime(), row.version().conflictVersion());
-            });
-    }
-
-    /** Reads a cache row while holding the checkpoint lock on its owning node. */
-    private static CacheDataRow localRow(IgniteEx node, String name, Object key) throws Exception {
-        GridCacheContext<Object, Object> ctx = node.cachex(name).context();
-
-        ctx.shared().database().checkpointReadLock();
-
-        try {
-            return ctx.offheap().read(ctx, ctx.toCacheKeyObject(key));
-        }
-        finally {
-            ctx.shared().database().checkpointReadUnlock();
-        }
-    }
-
-    /** Executes SQL against the PUBLIC schema. */
-    private static List<List<?>> sql(IgniteEx node, String sql) {
-        return node.context().query().querySqlFields(new SqlFieldsQuery(sql).setSchema("PUBLIC"), false).getAll();
     }
 }
