@@ -60,6 +60,8 @@ import org.apache.ignite.lang.IgniteCallable;
 import org.apache.ignite.plugin.AbstractTestPluginProvider;
 import org.apache.ignite.plugin.PluginContext;
 import org.apache.ignite.util.migration.AbstractMigrationTest;
+import org.apache.ignite.util.migration.IgniteMigrationCategory;
+import org.apache.ignite.util.migration.IgniteMigrationConsumer;
 import org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -127,6 +129,116 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
 
         if (!destInMem)
             dest.cluster().state(ClusterState.ACTIVE);
+    }
+
+    /** Tests a write failure stops the cache-data pipeline and preserves the cause. */
+    @Test
+    public void testWorkerFailureStopsMigration() throws Exception {
+        startClusters();
+
+        IgniteCache<Integer, Integer> cache = src.createCache(new CacheConfiguration<Integer, Integer>("worker-failure")
+            .setAffinity(new RendezvousAffinityFunction(false, 16)));
+
+        for (int i = 0; i < 100; i++)
+            cache.put(i, i);
+
+        RuntimeException failure = new RuntimeException("Simulated cache write failure");
+        IgniteMigrationConsumer<?> dest = destinationEndpoint(destThick);
+
+        IgniteMigrationConsumer<Object> receiver = new IgniteMigrationConsumer<>() {
+            @Override public Object origin() {
+                return this;
+            }
+
+            @Override public void connect() {
+                dest.connect();
+            }
+
+            @Override public void close() {
+                dest.close();
+            }
+
+            @Override public <ENTITY> void accept(IgniteMigrationCategory category, ENTITY entity) {
+                if (category == IgniteMigrationCategory.CACHE_ENTRY)
+                    throw failure;
+
+                dest.accept(category, entity);
+            }
+
+            @Override public boolean supports(IgniteMigrationCategory category) {
+                return dest.supports(category);
+            }
+        };
+
+        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+
+        cfg.getCacheData().setReadThreads(2);
+        cfg.getCacheData().setQueueCapacity(1);
+
+        Throwable err = assertThrows(
+            log,
+            () -> {
+                migrate(srcThick, receiver, cfg);
+
+                return null;
+            }, IgniteException.class, "Migration worker failed.");
+
+        assertTrue(hasCause(err, "Simulated cache write failure", RuntimeException.class));
+    }
+
+    /** Destroying the source cache during transfer makes a reader fail and stops the pipeline. */
+    @Test
+    public void testReadFailureStopsMigration() throws Exception {
+        startClusters();
+
+        IgniteCache<Integer, Integer> cache = src.createCache(new CacheConfiguration<Integer, Integer>("read-failure")
+            .setAffinity(new RendezvousAffinityFunction(false, 16)));
+
+        for (int i = 0; i < 100; i++)
+            cache.put(i, i);
+
+        IgniteMigrationConsumer<?> dest = destinationEndpoint(destThick);
+
+        IgniteMigrationConsumer<Object> receiver = new IgniteMigrationConsumer<>() {
+            @Override public Object origin() {
+                return this;
+            }
+
+            @Override public void connect() {
+                dest.connect();
+            }
+
+            @Override public void close() {
+                dest.close();
+            }
+
+            @Override public <ENTITY> void accept(IgniteMigrationCategory category, ENTITY entity) {
+                if (category == IgniteMigrationCategory.CACHE_ENTRY)
+                    src.destroyCache("read-failure");
+                else
+                    dest.accept(category, entity);
+            }
+
+            @Override public boolean supports(IgniteMigrationCategory category) {
+                return dest.supports(category);
+            }
+        };
+
+        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+
+        cfg.getCacheData().setReadThreads(2);
+        cfg.getCacheData().setQueueCapacity(1);
+
+        assertThrows(
+            log,
+            () -> {
+                migrate(srcThick, receiver, cfg);
+
+                return null;
+            },
+            IgniteException.class,
+            "Migration worker failed."
+        );
     }
 
     /** */

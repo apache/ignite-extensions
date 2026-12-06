@@ -110,6 +110,19 @@ The CLI also supports `--cache-config-transformer CLASS`. If the class has a pub
 A destination-aware `BiFunction` receives `null` for the destination configuration with thin or custom destinations.
 NOTE: Thin-client configurations can only be transformed using properties exposed by the thin-client API.
 
+== Logging
+
+Configure the logger using `gridLogger` in the thick source's `IgniteConfiguration` or `logger` in the thin source's `ClientConfiguration`.
+With a thin source, if its logger is not set, the destination connection's configured logger is used when available.
+Otherwise, Ignite uses Log4j 2 if available, or Java logging.
+
+For example, with `JavaLogger`, pass a Java logging configuration file to the launcher:
+
+[source,shell]
+----
+export CONTROL_JVM_OPTS="-Djava.util.logging.config.file=/path/to/migration-logging.properties"
+----
+
 == Command-line options
 
 Use `bin/ignite-to-ignite.sh --help` for the complete usage summary. The main options are:
