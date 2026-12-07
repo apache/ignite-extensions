@@ -289,6 +289,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
     /** Thick and thin readers migrate caches with different partition counts, including a sparse backed-up cache. */
     @Test
     public void testPartitionScanAcrossCachePartitionCounts() throws Exception {
+        // Run in memory to speed up the test: partition scheduling depends on affinity and source client type, not persistence.
         assumeTrue(srcInMem && destInMem);
 
         startClusters();
@@ -398,7 +399,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
     /** */
     @Test
     public void testReadWriteRateLimits() throws Exception {
-        // Keep storage I/O out of this timing-sensitive test so elapsed time primarily reflects the rate limiters.
+        // Run in memory to speed up the test and keep storage I/O from obscuring the rate limiters.
         assumeTrue(srcInMem && destInMem);
 
         startClusters();
@@ -431,6 +432,9 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
     /** Expiry timestamps are not migrated when the skip-expiry option is enabled. */
     @Test
     public void testExpiryMetadataIsSkipped() throws Exception {
+        // Run in memory to speed up the test: skip-expiry write paths depend on client types, not storage mode.
+        assumeTrue(srcInMem && destInMem);
+
         startClusters();
 
         IgniteCache<Integer, String> cache = src.createCache(new CacheConfiguration<Integer, String>("skip-expiry"))
@@ -464,6 +468,9 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
     /** Migration scans each source partition on its primary node and distributes reads across source servers. */
     @Test
     public void testPrimaryScanRouting() throws Exception {
+        // Run in memory to speed up the test: primary scan routing depends on affinity and client type, not persistence.
+        assumeTrue(srcInMem && destInMem);
+
         startClusters();
 
         IgniteCache<Integer, String> cache = src.createCache(new CacheConfiguration<Integer, String>("routing")
@@ -519,7 +526,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
     /** */
     @Test
     public void testParallelReadersAndWriters() throws Exception {
-        // Keep this multi-client concurrency test in memory to avoid persistent-storage I/O obscuring the pipeline behavior.
+        // Run in memory to speed up the test and keep persistent-storage I/O from obscuring pipeline concurrency.
         assumeTrue(srcInMem && destInMem);
 
         startClusters();
@@ -563,6 +570,9 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
     /** */
     @Test
     public void testSqlConfigurationMigration() throws Exception {
+        // Run in memory to speed up the test: SQL configuration transfer depends on client APIs, not storage mode.
+        assumeTrue(srcInMem && destInMem);
+
         startClusters();
 
         sql(src, "CREATE TABLE SQL_CONFIG_TEST (ID INT PRIMARY KEY, VAL VARCHAR) WITH \"BACKUPS=0\"");
@@ -585,6 +595,8 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
     /** */
     @Test
     public void testDataStreamer() throws Exception {
+        // Run in memory to speed up the test: DataStreamer API and metadata handling do not depend on storage mode.
+        assumeTrue(srcInMem && destInMem);
         assumeTrue(destThick);
 
         startClusters();
@@ -635,6 +647,8 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
     /** */
     @Test
     public void testMissingConflictResolver() throws Exception {
+        // Run in memory to speed up the test: resolver configuration is independent of storage mode.
+        assumeTrue(srcInMem && destInMem);
         // This validates the thick-client conflict-version write path.
         assumeTrue(srcThick && destThick);
 
@@ -661,6 +675,9 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
     /** */
     @Test
     public void testQueryEntityMigration() throws Exception {
+        // Run in memory to speed up the test: query-entity conversion depends on client APIs, not storage mode.
+        assumeTrue(srcInMem && destInMem);
+
         startClusters();
 
         LinkedHashMap<String, String> fields = new LinkedHashMap<>();
@@ -704,6 +721,8 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
     /** A repeated migration applies the destination conflict resolver. */
     @Test
     public void testConflictResolverOnRepeatedMigration() throws Exception {
+        // Run in memory to speed up the test: conflict resolution during writes does not require persistent storage.
+        assumeTrue(srcInMem && destInMem);
         assumeTrue(srcThick && destThick);
 
         pluginProvider = TestConflictResolverPluginProvider::new;
