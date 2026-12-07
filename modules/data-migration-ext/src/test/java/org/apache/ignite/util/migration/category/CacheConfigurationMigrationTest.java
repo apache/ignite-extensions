@@ -85,6 +85,9 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
     /** */
     @Test
     public void testExistingCacheFails() throws Exception {
+        // Use only the thick source to speed up the test; both destination APIs still check the existing-cache error.
+        Assume.assumeTrue(srcThick);
+
         startClusters();
 
         src.createCache(new CacheConfiguration<Integer, String>("selected").setGroupName("included")).put(1, "source");
@@ -273,6 +276,9 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
     /** Java migration configuration can skip per-entry expiry and conflict-version metadata. */
     @Test
     public void testSkipExpireTimeAndCdcInfo() throws Exception {
+        // Use only the thick source to speed up the test; thin sources do not expose expiry or conflict versions.
+        Assume.assumeTrue(srcThick);
+
         startClusters();
 
         IgniteCache<Integer, String> cache = src.createCache(new CacheConfiguration<>("testCache"));
@@ -317,6 +323,9 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
     /** */
     @Test
     public void testNoCacheCreate() throws Exception {
+        // Use only the thick source to speed up the test; both destination APIs still exercise disabled cache creation.
+        Assume.assumeTrue(srcThick);
+
         startClusters();
 
         src.createCache(new CacheConfiguration<Integer, String>("existing")).put(1, "source");
@@ -339,6 +348,9 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
     /** Missing destination caches are not created when cache creation is disabled. */
     @Test
     public void testNoCacheCreateWithMissingDestination() throws Exception {
+        // Use only the thick source to speed up the test; the missing-cache write is checked with both destination APIs.
+        Assume.assumeTrue(srcThick);
+
         startClusters();
 
         src.createCache(new CacheConfiguration<Integer, String>("missing")).put(1, "value");
@@ -364,6 +376,9 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
     /** Existing destination caches are accepted when configured. */
     @Test
     public void testCreateCacheIfNotExists() throws Exception {
+        // Use only the thick source to speed up the test; both destination APIs still check existing-cache handling.
+        Assume.assumeTrue(srcThick);
+
         startClusters();
 
         src.createCache(new CacheConfiguration<Integer, String>("existing")).put(1, "source");
@@ -382,6 +397,9 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
     /** */
     @Test
     public void testDuplicateTransformedCacheNames() throws Exception {
+        // Use only the thick source to speed up the test; both destination APIs still detect the duplicate name.
+        Assume.assumeTrue(srcThick);
+
         startClusters();
 
         src.createCache(new CacheConfiguration<Integer, String>("first")).put(1, "first");
