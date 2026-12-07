@@ -98,7 +98,7 @@ classpath. A user-provided transformer can be wired into `migration.xml` like th
 
 [source,xml]
 ----
-<property name="cacheMigration.cacheConfigurationTransformer">
+<property name="cache.cacheConfigurationTransformer">
     <bean class="example.CachePrefixTransformer">
         <property name="prefix" value="migrated-"/>
     </bean>

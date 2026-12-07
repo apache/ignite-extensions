@@ -100,7 +100,7 @@ public class IgniteToIgniteMigration {
         if (!mCfg.noMappingsCreate() && supports(to, IgniteMigrationCategory.TYPE_MAPPING, log))
             new TypeMappingsTransferrer(src, log).transfer(to);
 
-        CacheConfigurationsTransferrer cacheCftTransferrer = new CacheConfigurationsTransferrer(src, mCfg.getCacheMigration(), log);
+        CacheConfigurationsTransferrer cacheCftTransferrer = new CacheConfigurationsTransferrer(src, mCfg.getCache(), log);
 
         boolean cacheCfgSupported = supports(to, IgniteMigrationCategory.CACHE_CONFIGURATION, log);
         boolean cacheEntrySupported = supports(to, IgniteMigrationCategory.CACHE_ENTRY, log);
@@ -127,7 +127,7 @@ public class IgniteToIgniteMigration {
         if (cacheEntrySupported)
             new CacheDataTransferrer(src, log, mCfg.getCacheData(), preparedCaches).transfer(to);
 
-        if (mCfg.getCacheMigration().moveDataStructures() && to.origin() instanceof Ignite && cacheEntrySupported) {
+        if (mCfg.moveDataStructures() && to.origin() instanceof Ignite && cacheEntrySupported) {
             if (cacheCfgSupported)
                 new DataStructuresTransferrer(src, log, mCfg.getCacheData()).transfer(to);
             else
@@ -149,7 +149,7 @@ public class IgniteToIgniteMigration {
             "Thin cache configuration is limited to ClientCacheConfiguration properties.");
 
         ThinClientCacheConfigurationsTransferrer cacheTransferrer =
-            new ThinClientCacheConfigurationsTransferrer(src, mCfg.getCacheMigration(), log);
+            new ThinClientCacheConfigurationsTransferrer(src, mCfg.getCache(), log);
 
         Set<Integer> transferredTypeIds = Collections.emptySet();
 

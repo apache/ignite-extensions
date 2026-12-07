@@ -46,7 +46,7 @@ import static org.apache.ignite.events.EventType.EVT_CACHE_OBJECT_PUT;
 import static org.apache.ignite.events.EventType.EVT_CACHE_QUERY_OBJECT_READ;
 
 /** Migration behavior when a source or destination cluster topology changes mid-transfer. */
-public class CacheTopologyChangeMigrationTest extends AbstractMigrationTest {
+public class TopologyChangeMigrationTest extends AbstractMigrationTest {
     /** Number of cache entries used in topology-change scenarios. */
     private static final int ENTRY_COUNT = 256;
 
@@ -291,7 +291,7 @@ public class CacheTopologyChangeMigrationTest extends AbstractMigrationTest {
         cfg.getCacheData().setWriteLimitInSec(limit);
         cfg.getCacheData().setSkipConflictVersion(true);
         cfg.getCacheData().setSkipExpireTime(true);
-        cfg.getCacheMigration().setCreateCacheIfNotExists(true);
+        cfg.getCache().setCreateCacheIfNotExists(true);
 
         return cfg;
     }

@@ -59,7 +59,8 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
         IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
 
         mCfg.getCacheData().setSkipConflictVersion(true);
-        mCfg.getCacheMigration().setMoveDataStructures(false);
+
+        mCfg.setMoveDataStructures(false);
 
         migrate(true, true, mCfg);
 
@@ -120,7 +121,8 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
         mCfg.getCacheData().setSkipExpireTime(true);
         mCfg.getCacheData().setBatchSize(10);
         mCfg.getCacheData().setUseDataStreamer(streamer);
-        mCfg.getCacheMigration().setNoCacheCreate(noCacheCreate);
+
+        mCfg.getCache().setNoCacheCreate(noCacheCreate);
 
         if (streamer)
             mCfg.getCacheData().setDataStreamerConfiguration(dataStreamer -> dataStreamer.allowOverwrite(true));

@@ -104,7 +104,7 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
     public void testCacheConfigurationSettings() {
         IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
 
-        assertNotNull(cfg.getCacheMigration().cacheConfigurationTransformer());
+        assertNotNull(cfg.getCache().cacheConfigurationTransformer());
     }
 
     /** Valid options are parsed and applied to the configuration. */
@@ -118,7 +118,8 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         assertEquals(1, cfg.getCacheData().batchSize());
         assertEquals(1, cfg.getCacheData().readThreads());
         assertEquals(1, cfg.getCacheData().writeThreads());
-        assertFalse(cfg.getCacheMigration().noCacheCreate());
+        assertTrue(cfg.moveDataStructures());
+        assertFalse(cfg.getCache().noCacheCreate());
         assertEquals(CacheDataMigrationConfiguration.DFLT_QUEUE_CAPACITY, cfg.getCacheData().queueCapacity());
 
         IgniteToIgniteMigrationConfiguration skipMetadata = IgniteToIgniteMigrationCommandLine.configuration(parse(
@@ -131,7 +132,7 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         IgniteToIgniteMigrationConfiguration noCreate = configuration(parse(
             "--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml", "--no-cache-create"));
 
-        assertTrue(noCreate.getCacheMigration().noCacheCreate());
+        assertTrue(noCreate.getCache().noCacheCreate());
 
         Map<String, String> thinOptions = parse("--src-thin", "127.0.0.1:10800,127.0.0.1:10801",
             "--dest-thin-config", "dest-thin.xml");
@@ -161,16 +162,20 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
             IgniteToIgniteMigrationConfiguration xmlCfg = beans.values().iterator().next();
 
             Function<CacheConfiguration<?, ?>, CacheConfiguration<?, ?>> transformer = Function.identity();
-            xmlCfg.getCacheMigration().setCacheConfigurationTransformer(transformer);
+            xmlCfg.getCache().setCacheConfigurationTransformer(transformer);
 
             IgniteToIgniteMigrationCommandLine.merge(cfg, xmlCfg, options);
+
+            assertFalse(cfg.moveDataStructures());
 
             assertTrue(cfg.getCacheData().skipConflictVersion());
             assertEquals(2, cfg.getCacheData().readThreads());
             assertEquals(8, cfg.getCacheData().writeThreads());
             assertEquals(128, cfg.getCacheData().queueCapacity());
+
             assertEquals(1, cfg.getMetastorage().filters().size());
-            assertSame(transformer, cfg.getCacheMigration().cacheConfigurationTransformer());
+
+            assertSame(transformer, cfg.getCache().cacheConfigurationTransformer());
         }
 
         // CLI-specified value takes precedence
@@ -183,7 +188,18 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
 
         IgniteToIgniteMigrationCommandLine.merge(noCreateCfg, xmlCfg, noCreateOptions);
 
-        assertTrue(noCreateCfg.getCacheMigration().noCacheCreate());
+        assertTrue(noCreateCfg.getCache().noCacheCreate());
+
+        Map<String, String> moveOptions = parse("--src-thin", "localhost:10800",
+            "--dest-thin", "localhost:10801", "--move-data-structures", "true");
+
+        IgniteToIgniteMigrationConfiguration moveCfg = configuration(moveOptions);
+
+        xmlCfg.setMoveDataStructures(false);
+
+        IgniteToIgniteMigrationCommandLine.merge(moveCfg, xmlCfg, moveOptions);
+
+        assertTrue(moveCfg.moveDataStructures());
     }
 
     /** Thick-client migration can use DataStreamer and a destination-aware cache transformer from the CLI. */

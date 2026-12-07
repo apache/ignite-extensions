@@ -23,17 +23,17 @@
         <property name="noBinaryMetadataCreate" value="true"/>
         <property name="noMappingsCreate" value="true"/>
 
-        <property name="cacheMigration.moveDataStructures" value="false"/>
+        <property name="moveDataStructures" value="false"/>
 
-        <property name="cacheMigration.cacheGroupNames">
+        <property name="cache.cacheGroupNames">
             <list>
                 <value>grp1</value>
                 <value>grp2</value>
             </list>
         </property>
 
-        <property name="cacheMigration.createCacheIfNotExists" value="true"/>
-        <property name="cacheMigration.noCacheCreate" value="true"/>
+        <property name="cache.createCacheIfNotExists" value="true"/>
+        <property name="cache.noCacheCreate" value="true"/>
 
         <property name="cacheData.batchSize" value="256"/>
         <property name="cacheData.readThreads" value="4"/>

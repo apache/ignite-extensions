@@ -26,7 +26,7 @@ import org.apache.ignite.util.migration.category.metastorage.MetastorageMigratio
 /** The migration settings. Aggregates shared settings and per-category sub-configurations. */
 public class IgniteToIgniteMigrationConfiguration {
     /** Cache configurations migration settings. */
-    private final CacheMigrationConfiguration cacheMigration = new CacheMigrationConfiguration();
+    private final CacheMigrationConfiguration cache = new CacheMigrationConfiguration();
 
     /** Cache data migration settings. */
     private final CacheDataMigrationConfiguration cacheData = new CacheDataMigrationConfiguration();
@@ -40,12 +40,15 @@ public class IgniteToIgniteMigrationConfiguration {
     /** Flag to skip types mapping migration. */
     private boolean noMappingsCreate;
 
+    /** Whether to migrate data structures. */
+    private boolean moveDataStructures = true;
+
     /** Logger. */
     private IgniteLogger log = new JavaLogger();
 
     /** Validates shared and all category settings before either connection is opened. */
     public void validate() {
-        cacheMigration.validate();
+        cache.validate();
 
         cacheData.validate();
     }
@@ -65,6 +68,16 @@ public class IgniteToIgniteMigrationConfiguration {
         return noMappingsCreate;
     }
 
+    /** @return Whether data structures are included. */
+    public boolean moveDataStructures() {
+        return moveDataStructures;
+    }
+
+    /** @param val Whether to include data structures. */
+    public void setMoveDataStructures(boolean val) {
+        moveDataStructures = val;
+    }
+
     /** @return Logger. */
     public IgniteLogger logger() {
         return log;
@@ -81,8 +94,8 @@ public class IgniteToIgniteMigrationConfiguration {
     }
 
     /** @return Shared cache selection and name mapping. */
-    public CacheMigrationConfiguration getCacheMigration() {
-        return cacheMigration;
+    public CacheMigrationConfiguration getCache() {
+        return cache;
     }
 
     /** @return Data transfer knobs. */

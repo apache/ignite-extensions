@@ -25,11 +25,11 @@
         <property name="noMappingsCreate" value="false"/>
 
         <!-- Cache selection -->
-        <property name="cacheMigration.moveDataStructures" value="true"/>
+        <property name="moveDataStructures" value="true"/>
 
         <!-- Cache creation policy -->
-        <property name="cacheMigration.noCacheCreate" value="false"/>
-        <property name="cacheMigration.createCacheIfNotExists" value="true"/>
+        <property name="cache.noCacheCreate" value="false"/>
+        <property name="cache.createCacheIfNotExists" value="true"/>
 
         <!-- Data transfer -->
         <property name="cacheData.batchSize" value="256"/>

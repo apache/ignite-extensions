@@ -224,8 +224,11 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
     /** Starts one Ignite server in a dedicated JVM using the test framework's standard node runner. */
     private void startServerProcess(String name) throws Exception {
         IgniteConfiguration cfg = getConfiguration(name);
+
         int clientPort = (name.startsWith(DEST) ? DEST_CLIENT_PORT : SRC_CLIENT_PORT) + (name.endsWith("-1") ? 1 : 0);
+
         String cfgFile = IgniteNodeRunner.storeToFile(cfg, false);
+
         List<String> jvmArgs = new ArrayList<>(U.jvmArgs());
 
         jvmArgs.add("-cp");

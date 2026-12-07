@@ -615,7 +615,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
             IgniteToIgniteMigrationConfiguration rejectCfg = new IgniteToIgniteMigrationConfiguration();
 
             rejectCfg.getCacheData().setUseDataStreamer(true);
-            rejectCfg.getCacheMigration().setCacheGroupNames(List.of("metadata"));
+            rejectCfg.getCache().setCacheGroupNames(List.of("metadata"));
 
             Throwable err = assertThrows(
                 log,
@@ -715,7 +715,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
 
         IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
 
-        cfg.getCacheMigration().setCreateCacheIfNotExists(true);
+        cfg.getCache().setCreateCacheIfNotExists(true);
 
         migrate(srcThick, destThick, cfg);
 

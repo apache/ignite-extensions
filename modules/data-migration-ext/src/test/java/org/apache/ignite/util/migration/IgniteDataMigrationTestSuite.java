@@ -19,9 +19,9 @@ package org.apache.ignite.util.migration;
 
 import org.apache.ignite.util.migration.category.CacheConfigurationMigrationTest;
 import org.apache.ignite.util.migration.category.CacheDataMigrationTest;
-import org.apache.ignite.util.migration.category.CacheTopologyChangeMigrationTest;
 import org.apache.ignite.util.migration.category.DataStructuresMigrationTest;
 import org.apache.ignite.util.migration.category.MetastorageMigrationTest;
+import org.apache.ignite.util.migration.category.TopologyChangeMigrationTest;
 import org.apache.ignite.util.migration.category.TypesMigrationTest;
 import org.junit.runner.RunWith;
 import org.junit.runners.Suite;
@@ -36,7 +36,7 @@ import org.junit.runners.Suite;
     DataStructuresMigrationTest.class,
     MetastorageMigrationTest.class,
     TypesMigrationTest.class,
-    CacheTopologyChangeMigrationTest.class
+    TopologyChangeMigrationTest.class
 })
 public class IgniteDataMigrationTestSuite {
 }

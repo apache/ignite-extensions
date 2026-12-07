@@ -91,7 +91,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
         dest.createCache(new CacheConfiguration<Integer, String>("selected")).put(3, "retain");
 
         IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
-        mCfg.getCacheMigration().setCacheGroupNames(List.of("included"));
+        mCfg.getCache().setCacheGroupNames(List.of("included"));
 
         assertThrows(
             log,
@@ -136,7 +136,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
         IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
 
-        mCfg.getCacheMigration().setCacheGroupNames(List.of("included", "standalone"));
+        mCfg.getCache().setCacheGroupNames(List.of("included", "standalone"));
 
         migrate(srcThick, destThick, mCfg);
 
@@ -242,7 +242,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
         AtomicInteger cacheSelections = new AtomicInteger();
         IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
 
-        mCfg.getCacheMigration().setCacheConfigurationTransformer(cfg -> {
+        mCfg.getCache().setCacheConfigurationTransformer(cfg -> {
             cacheSelections.incrementAndGet();
 
             return cfg.setName("partitioned")
@@ -326,7 +326,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
         IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
 
-        cfg.getCacheMigration().setNoCacheCreate(true);
+        cfg.getCache().setNoCacheCreate(true);
 
         migrate(srcThick, destThick, cfg);
 
@@ -345,7 +345,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
         IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
 
-        cfg.getCacheMigration().setNoCacheCreate(true);
+        cfg.getCache().setNoCacheCreate(true);
 
         assertThrows(
             log,
@@ -371,7 +371,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
         IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
 
-        cfg.getCacheMigration().setCreateCacheIfNotExists(true);
+        cfg.getCache().setCreateCacheIfNotExists(true);
 
         migrate(srcThick, destThick, cfg);
 
@@ -389,7 +389,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
         IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
 
-        cfg.getCacheMigration().setCacheConfigurationTransformer(cache -> cache.setName("duplicate"));
+        cfg.getCache().setCacheConfigurationTransformer(cache -> cache.setName("duplicate"));
 
         assertThrows(
             log,
@@ -477,7 +477,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
         IgniteToIgniteMigrationConfiguration ps = new IgniteToIgniteMigrationConfiguration();
 
-        ps.getCacheMigration().setCacheGroupNames(List.of("selected"));
+        ps.getCache().setCacheGroupNames(List.of("selected"));
 
         migrate(true, true, ps);
 
@@ -503,7 +503,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
         IgniteToIgniteMigrationConfiguration os = new IgniteToIgniteMigrationConfiguration();
 
-        os.getCacheMigration().setCacheGroupNames(List.of("empty-group"));
+        os.getCache().setCacheGroupNames(List.of("empty-group"));
         migrate(true, true, os);
 
         assertNull(dest.cache("ORPHANED"));

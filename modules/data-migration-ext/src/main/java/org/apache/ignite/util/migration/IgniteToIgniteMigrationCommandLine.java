@@ -254,12 +254,12 @@ public class IgniteToIgniteMigrationCommandLine {
         mCfg.setNoBinaryMetadataCreate(options.containsKey("no-binary-metadata-create"));
         mCfg.setNoMappingsCreate(options.containsKey("no-mappings-create"));
 
-        CacheMigrationConfiguration cmCfg = mCfg.getCacheMigration();
+        CacheMigrationConfiguration cmCfg = mCfg.getCache();
 
         cmCfg.setCreateCacheIfNotExists(options.containsKey("create-cache-if-not-exists"));
         cmCfg.setNoCacheCreate(options.containsKey("no-cache-create"));
 
-        cmCfg.setMoveDataStructures(bool(options, "move-data-structures", true));
+        mCfg.setMoveDataStructures(bool(options, "move-data-structures", true));
 
         CacheDataMigrationConfiguration dataCfg = mCfg.getCacheData();
 
@@ -277,7 +277,7 @@ public class IgniteToIgniteMigrationCommandLine {
             dataCfg.setWriteThreads(integer(options, "write-threads", 0));
 
         if (options.containsKey("cache-group-names"))
-            mCfg.getCacheMigration().setCacheGroupNames(Arrays.asList(options.get("cache-group-names").split(",", -1)));
+            mCfg.getCache().setCacheGroupNames(Arrays.asList(options.get("cache-group-names").split(",", -1)));
 
         configureDataStreamer(options, mCfg);
 
@@ -465,14 +465,14 @@ public class IgniteToIgniteMigrationCommandLine {
         }
 
         if (transformer instanceof Function) {
-            cfg.getCacheMigration().setCacheConfigurationTransformer(
+            cfg.getCache().setCacheConfigurationTransformer(
                 (Function<CacheConfiguration<?, ?>, CacheConfiguration<?, ?>>)transformer);
         }
         else if (transformer instanceof BiFunction) {
             BiFunction<IgniteConfiguration, CacheConfiguration<?, ?>, CacheConfiguration<?, ?>> biTransformer =
                 (BiFunction<IgniteConfiguration, CacheConfiguration<?, ?>, CacheConfiguration<?, ?>>)transformer;
 
-            cfg.getCacheMigration().setCacheConfigurationTransformer(cacheCfg -> biTransformer.apply(destCfg, cacheCfg));
+            cfg.getCache().setCacheConfigurationTransformer(cacheCfg -> biTransformer.apply(destCfg, cacheCfg));
         }
         else
             throw new IllegalArgumentException("Cache transformer must implement Function or BiFunction.");
@@ -509,8 +509,8 @@ public class IgniteToIgniteMigrationCommandLine {
         if (!options.containsKey("no-mappings-create"))
             target.setNoMappingsCreate(xml.noMappingsCreate());
 
-        CacheMigrationConfiguration dstSel = target.getCacheMigration();
-        CacheMigrationConfiguration srcSel = xml.getCacheMigration();
+        CacheMigrationConfiguration dstSel = target.getCache();
+        CacheMigrationConfiguration srcSel = xml.getCache();
 
         if (!options.containsKey("no-cache-create"))
             dstSel.setNoCacheCreate(srcSel.noCacheCreate());
@@ -519,7 +519,7 @@ public class IgniteToIgniteMigrationCommandLine {
             dstSel.setCreateCacheIfNotExists(srcSel.createCacheIfNotExists());
 
         if (!options.containsKey("move-data-structures"))
-            dstSel.setMoveDataStructures(srcSel.moveDataStructures());
+            target.setMoveDataStructures(xml.moveDataStructures());
 
         if (!options.containsKey("cache-group-names"))
             dstSel.setCacheGroupNames(new ArrayList<>(srcSel.cacheGroupNames()));

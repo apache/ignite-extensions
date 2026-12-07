@@ -32,9 +32,6 @@ public class CacheMigrationConfiguration {
     private Set<String> grpNames = Collections.emptySet();
 
     /** */
-    private boolean moveDataStructures = true;
-
-    /** */
     private boolean createCacheIfNotExists;
 
     /** Whether destination cache creation is disabled. */
@@ -57,11 +54,6 @@ public class CacheMigrationConfiguration {
         validatedNames(grpNames);
 
         Objects.requireNonNull(cacheCfgTransformer, "cache configuration transformer");
-    }
-
-    /** @return Whether data structure caches are included. */
-    public boolean moveDataStructures() {
-        return moveDataStructures;
     }
 
     /** @return Cache configuration transformer. */
@@ -92,11 +84,6 @@ public class CacheMigrationConfiguration {
     /** @param names Source cache group names. */
     public void setCacheGroupNames(List<String> names) {
         grpNames = validatedNames(names);
-    }
-
-    /** @param val Whether to include data structure caches. */
-    public void setMoveDataStructures(boolean val) {
-        moveDataStructures = val;
     }
 
     /** @param val Whether existing destination caches are accepted. */
