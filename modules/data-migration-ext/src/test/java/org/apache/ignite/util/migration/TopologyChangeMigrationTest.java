@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-package org.apache.ignite.util.migration.category;
+package org.apache.ignite.util.migration;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -38,8 +38,6 @@ import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.IgniteInternalFuture;
 import org.apache.ignite.lang.IgnitePredicate;
 import org.apache.ignite.testframework.GridTestUtils;
-import org.apache.ignite.util.migration.AbstractMigrationTest;
-import org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration;
 import org.junit.Test;
 
 import static org.apache.ignite.events.EventType.EVT_CACHE_OBJECT_PUT;
