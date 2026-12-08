@@ -56,7 +56,6 @@ import static org.apache.ignite.events.EventType.EVT_NODE_JOINED;
 import static org.apache.ignite.internal.processors.cache.distributed.GridCacheModuloAffinityFunction.IDX_ATTR;
 import static org.apache.ignite.plugin.cache.CacheTopologyValidatorPluginProvider.TOP_VALIDATOR_DEACTIVATION_THRESHOLD_PROP_NAME;
 import static org.apache.ignite.spi.discovery.tcp.TcpDiscoverySpi.DFLT_PORT;
-import static org.apache.ignite.spi.discovery.tcp.TcpDiscoverySpi.DFLT_PORT_RANGE;
 import static org.apache.ignite.testframework.GridTestUtils.assertThrowsAnyCause;
 import static org.apache.ignite.testframework.GridTestUtils.waitForCondition;
 
@@ -103,7 +102,7 @@ public class IgniteCacheTopologyValidatorTest extends IgniteCacheTopologySplitAb
         ((TcpDiscoverySpi)cfg.getDiscoverySpi())
             .setIpFinder(sharedStaticIpFinder)
             .setLocalPortRange(1)
-            .setLocalPort(discoPort(idx))
+            .setLocalPort(DFLT_PORT + idx)
             .setConnectionRecoveryTimeout(0);
 
         if (isPersistenceEnabled) {
@@ -132,13 +131,13 @@ public class IgniteCacheTopologyValidatorTest extends IgniteCacheTopologySplitAb
     }
 
     /** {@inheritDoc} */
-    @Override protected boolean isBlocked(int locPort, int rmtPort) {
-        return isDiscoPort(locPort) && isDiscoPort(rmtPort) && segment(locPort) != segment(rmtPort);
+    @Override protected boolean isBlocked(int locIdx, int rmtIdx) {
+        return segment(locIdx) != segment(rmtIdx);
     }
 
     /**  */
-    private int segment(int discoPort) {
-        return (discoPort - DFLT_PORT) % 2 == 0 ? 0 : 1;
+    private int segment(int idx) {
+        return idx % 2 == 0 ? 0 : 1;
     }
 
     /** */
@@ -487,7 +486,7 @@ public class IgniteCacheTopologyValidatorTest extends IgniteCacheTopologySplitAb
         IgniteConfiguration cfg = getConfiguration(getTestIgniteInstanceName(nodeIdx));
 
         List<String> segmentDiscoPorts = segmentNodes(segment, false).stream()
-            .map(node -> LOCAL_HOST + ':' + discoPort(node.localNode().<Integer>attribute(IDX_ATTR)))
+            .map(node -> LOCAL_HOST + ':' + ((TcpDiscoverySpi)node.configuration().getDiscoverySpi()).getLocalPort())
             .collect(toList());
 
         ((TcpDiscoverySpi)cfg.getDiscoverySpi()).setIpFinder(new TcpDiscoveryVmIpFinder().setAddresses(segmentDiscoPorts));
@@ -495,12 +494,6 @@ public class IgniteCacheTopologyValidatorTest extends IgniteCacheTopologySplitAb
         cfg.setClientMode(isClient);
 
         return startGrid(cfg);
-    }
-
-    /**  */
-    private boolean isDiscoPort(int port) {
-        return port >= DFLT_PORT &&
-            port <= (DFLT_PORT + DFLT_PORT_RANGE);
     }
 
     /** */
@@ -532,11 +525,6 @@ public class IgniteCacheTopologyValidatorTest extends IgniteCacheTopologySplitAb
     /** */
     private String cacheName(int cacheIdx) {
         return DEFAULT_CACHE_NAME + '_' + cacheIdx;
-    }
-
-    /**  */
-    private int discoPort(int idx) {
-        return DFLT_PORT + idx;
     }
 
     /** */
