@@ -262,11 +262,14 @@ public abstract class AbstractReplicationTest extends GridCommonAbstractTest {
 
     /** {@inheritDoc} */
     @Override protected void afterTest() throws Exception {
-        checkNoLocalUpdatesOnPassiveCluster();
+        try {
+            checkNoLocalUpdatesOnPassiveCluster();
+        }
+        finally {
+            stopAllGrids();
 
-        stopAllGrids();
-
-        cleanPersistenceDir();
+            cleanPersistenceDir();
+        }
     }
 
     /** Active/Passive mode means changes made only in one cluster. */
