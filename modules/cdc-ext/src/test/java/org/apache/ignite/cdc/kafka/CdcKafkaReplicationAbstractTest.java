@@ -89,9 +89,13 @@ public abstract class CdcKafkaReplicationAbstractTest extends AbstractReplicatio
 
     /** {@inheritDoc} */
     @Override protected void afterTest() throws Exception {
-        super.afterTest();
-
-        removeKafkaTopicsAndWait(KAFKA, getTestTimeout());
+        try {
+            super.afterTest();
+        }
+        finally {
+            if (KAFKA != null)
+                removeKafkaTopicsAndWait(KAFKA, getTestTimeout());
+        }
     }
 
     /** {@inheritDoc} */
