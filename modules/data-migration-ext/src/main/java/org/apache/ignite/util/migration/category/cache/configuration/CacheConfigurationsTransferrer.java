@@ -55,7 +55,8 @@ public class CacheConfigurationsTransferrer extends AbstractCacheConfigurationsT
             if (desc.cacheType() != cacheType)
                 continue;
 
-            CacheConfiguration<?, ?> cacheCfg = new CacheConfiguration<>(desc.cacheConfiguration());
+            CacheConfiguration<?, ?> cacheCfg = new CacheConfiguration<>(src.context().cache().enricher().enrichFully(
+                desc.cacheConfiguration(), desc.cacheConfigurationEnrichment()));
 
             // Use the live SQL schema: the original query entities may not reflect later column or index changes.
             cacheCfg.clearQueryEntities();

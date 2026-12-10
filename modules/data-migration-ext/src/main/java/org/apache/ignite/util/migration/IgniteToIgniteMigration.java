@@ -105,6 +105,11 @@ public class IgniteToIgniteMigration {
         boolean cacheCfgSupported = supports(to, IgniteMigrationCategory.CACHE_CONFIGURATION, log);
         boolean cacheEntrySupported = supports(to, IgniteMigrationCategory.CACHE_ENTRY, log);
 
+        if (cacheCfgSupported && !mCfg.getCache().noCacheCreate() && to.origin() instanceof IgniteClient) {
+            log.warning("Thin destination supports only a subset of cache configuration properties. " +
+                "Unsupported settings, including cache store, interceptor and eviction settings, will not be copied.");
+        }
+
         if (cacheCfgSupported)
             cacheCftTransferrer.transfer(to);
         else if (cacheEntrySupported)

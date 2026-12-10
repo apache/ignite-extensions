@@ -22,6 +22,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import javax.cache.Cache;
+import javax.cache.configuration.FactoryBuilder;
 import javax.cache.expiry.CreatedExpiryPolicy;
 import javax.cache.expiry.Duration;
 import javax.cache.expiry.ExpiryPolicy;
@@ -30,13 +32,19 @@ import org.apache.ignite.IgniteException;
 import org.apache.ignite.Ignition;
 import org.apache.ignite.cache.CacheAtomicityMode;
 import org.apache.ignite.cache.CacheExistsException;
+import org.apache.ignite.cache.CacheInterceptorAdapter;
 import org.apache.ignite.cache.CacheMode;
 import org.apache.ignite.cache.CacheRebalanceMode;
 import org.apache.ignite.cache.CacheWriteSynchronizationMode;
 import org.apache.ignite.cache.PartitionLossPolicy;
 import org.apache.ignite.cache.QueryEntity;
 import org.apache.ignite.cache.affinity.rendezvous.RendezvousAffinityFunction;
+import org.apache.ignite.cache.eviction.EvictionFilter;
+import org.apache.ignite.cache.eviction.lru.LruEvictionPolicyFactory;
 import org.apache.ignite.cache.query.SqlFieldsQuery;
+import org.apache.ignite.cache.store.CacheStoreAdapter;
+import org.apache.ignite.cache.store.CacheStoreSession;
+import org.apache.ignite.cache.store.CacheStoreSessionListener;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.processors.cache.DynamicCacheDescriptor;
@@ -46,7 +54,10 @@ import org.apache.ignite.internal.processors.cache.version.GridCacheVersion;
 import org.apache.ignite.internal.processors.query.QueryEntityEx;
 import org.apache.ignite.internal.util.typedef.T2;
 import org.apache.ignite.lang.IgniteCallable;
+import org.apache.ignite.testframework.ListeningTestLogger;
+import org.apache.ignite.testframework.LogListener;
 import org.apache.ignite.util.migration.AbstractMigrationTest;
+import org.apache.ignite.util.migration.IgniteToIgniteMigration;
 import org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration;
 import org.junit.Assume;
 import org.junit.Test;
@@ -75,6 +86,60 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
             {true, false},
             {true, true}
         });
+    }
+
+    /** Separately serialized cache fields are restored before transformation and thick destination cache creation. */
+    @Test
+    public void testSeparatelySerializedCacheConfiguration() throws Exception {
+        Assume.assumeTrue(srcThick);
+
+        startClusters();
+
+        CacheConfiguration<Integer, String> srcCfg = new CacheConfiguration<Integer, String>("enriched")
+            .setCacheStoreFactory(FactoryBuilder.factoryOf(TestStore.class))
+            .setCacheStoreSessionListenerFactories(FactoryBuilder.factoryOf(TestStoreListener.class))
+            .setInterceptor(new CacheInterceptorAdapter<>())
+            .setOnheapCacheEnabled(true)
+            .setEvictionPolicyFactory(new LruEvictionPolicyFactory<>(100))
+            .setEvictionFilter(new TestEvictionFilter());
+
+        src.createCache(srcCfg);
+
+        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+
+        AtomicInteger transformed = new AtomicInteger();
+
+        cfg.getCache().setCacheConfigurationTransformer(cacheCfg -> {
+            assertTrue(hasSeparatelySerializedFields(cacheCfg));
+
+            transformed.incrementAndGet();
+
+            return cacheCfg;
+        });
+
+        LogListener warning = LogListener.matches("Thin destination supports only a subset of cache configuration properties").build();
+
+        ListeningTestLogger testLog = new ListeningTestLogger(log, warning);
+
+        IgniteToIgniteMigration.start(sourceEndpoint(true), destinationEndpoint(destThick), cfg.logger(testLog));
+
+        assertEquals(1, transformed.get());
+        assertEquals(!destThick, warning.check());
+
+        boolean fieldsPreserved = dest.compute(dest.cluster().forServers()).call((IgniteCallable<Boolean>)() -> {
+            CacheConfiguration<?, ?> cacheCfg = Ignition.localIgnite().cache("enriched").getConfiguration(CacheConfiguration.class);
+
+            return hasSeparatelySerializedFields(cacheCfg);
+        });
+
+        assertEquals(destThick, fieldsPreserved);
+    }
+
+    /** Checks fields serialized separately from the main cache configuration. */
+    private static boolean hasSeparatelySerializedFields(CacheConfiguration<?, ?> cfg) {
+        return cfg.getCacheStoreFactory() != null && cfg.getCacheStoreSessionListenerFactories() != null &&
+            cfg.getCacheStoreSessionListenerFactories().length == 1 && cfg.getInterceptor() != null &&
+            cfg.getEvictionPolicyFactory() != null && cfg.getEvictionFilter() != null;
     }
 
     /** {@inheritDoc} */
@@ -586,6 +651,48 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
             super(true, 37);
 
             marker = "custom-affinity";
+        }
+    }
+
+    /** Store used to verify cache configuration transfer. */
+    public static class TestStore extends CacheStoreAdapter<Integer, String> {
+        /** {@inheritDoc} */
+        @Override public String load(Integer key) {
+            return null;
+        }
+
+        /** {@inheritDoc} */
+        @Override public void write(Cache.Entry<? extends Integer, ? extends String> entry) {
+            // No-op.
+        }
+
+        /** {@inheritDoc} */
+        @Override public void delete(Object key) {
+            // No-op.
+        }
+    }
+
+    /** Store listener used to verify cache configuration transfer. */
+    public static class TestStoreListener implements CacheStoreSessionListener {
+        /** {@inheritDoc} */
+        @Override public void onSessionStart(CacheStoreSession ses) {
+            // No-op.
+        }
+
+        /** {@inheritDoc} */
+        @Override public void onSessionEnd(CacheStoreSession ses, boolean commit) {
+            // No-op.
+        }
+    }
+
+    /** Eviction filter used to verify cache configuration transfer. */
+    private static class TestEvictionFilter implements EvictionFilter<Integer, String> {
+        /** */
+        private static final long serialVersionUID = 0L;
+
+        /** {@inheritDoc} */
+        @Override public boolean evictAllowed(Cache.Entry<Integer, String> entry) {
+            return true;
         }
     }
 }

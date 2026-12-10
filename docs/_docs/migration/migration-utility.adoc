@@ -83,6 +83,10 @@ Cache configurations are created on the destination by default. If a selected de
 migration fails unless `--create-cache-if-not-exists` is specified. That option accepts existing caches and creates
 missing ones; it does not replace the configuration of an existing cache.
 
+With a thick source, separately serialized cache configuration fields are restored before the transformer is applied.
+Their classes and dependencies must be available to the migration process and the destination cluster. Migration fails
+if the source configuration cannot be deserialized.
+
 `--no-cache-create` requires selected  destination caches to exist. If both cache-creation options are used,
 `--no-cache-create` takes precedence.
 
@@ -184,7 +188,8 @@ the cache store, and its buffers are flushed before successful completion.
 == Thin-client limitations
 
 Thin clients expose only a subset of cache configuration. Properties not represented by `ClientCacheConfiguration`,
-including custom affinity functions, cannot be copied. A thin destination uses its default
+including cache store, interceptor, eviction settings and custom affinity functions, cannot be copied. A thin destination
+logs a warning and creates caches with the supported properties. It uses its default
 affinity if it cannot represent a source custom affinity.
 
 A thin source transfers only binary metadata known to its local binary context and Java type mappings whose classes are
