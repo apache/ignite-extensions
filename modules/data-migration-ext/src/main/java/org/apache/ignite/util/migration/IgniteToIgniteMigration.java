@@ -17,17 +17,21 @@
 
 package org.apache.ignite.util.migration;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import org.apache.ignite.Ignite;
+import org.apache.ignite.IgniteCheckedException;
 import org.apache.ignite.IgniteException;
 import org.apache.ignite.IgniteLogger;
+import org.apache.ignite.cache.CachePeekMode;
 import org.apache.ignite.client.IgniteClient;
 import org.apache.ignite.cluster.ClusterNode;
 import org.apache.ignite.internal.IgniteEx;
+import org.apache.ignite.internal.processors.cache.IgniteInternalCache;
 import org.apache.ignite.util.migration.category.cache.configuration.CacheConfigurationMigrationEntity;
 import org.apache.ignite.util.migration.category.cache.configuration.CacheConfigurationsTransferrer;
 import org.apache.ignite.util.migration.category.cache.configuration.ThinClientCacheConfigurationsTransferrer;
@@ -117,6 +121,23 @@ public class IgniteToIgniteMigration {
 
         List<CacheConfigurationMigrationEntity> preparedCaches = cacheCfgTransferrer.cachesConfigurations();
 
+        if (cacheEntrySupported && !preparedCaches.isEmpty() && !mCfg.getCacheData().skipConflictVersion()) {
+            List<CacheConfigurationMigrationEntity> nonEmptyCaches = new ArrayList<>();
+
+            for (CacheConfigurationMigrationEntity cache : preparedCaches) {
+                if (src.cache(cache.sourceName()).sizeLong(CachePeekMode.PRIMARY) > 0)
+                    nonEmptyCaches.add(cache);
+            }
+
+            if (!nonEmptyCaches.isEmpty() && mCfg.getCacheData().useDataStreamer()) {
+                throw new IgniteException("DataStreamer cannot preserve cache entry conflict versions. " +
+                    "Use '--skip-cdc-info' or disable DataStreamer.");
+            }
+
+            if (to.origin() instanceof IgniteEx dest)
+                validateConflictResolvers(dest, nonEmptyCaches);
+        }
+
         if (supports(to, IgniteMigrationCategory.METASTORAGE_ENTRY, log)) {
             // A custom destination can receive metastorage entries through its category handler.
             boolean hasSqlSchemas = false;
@@ -134,9 +155,37 @@ public class IgniteToIgniteMigration {
 
         if (mCfg.moveDataStructures() && to.origin() instanceof Ignite && cacheEntrySupported) {
             if (cacheCfgSupported)
-                new DataStructuresTransferrer(src, log, mCfg.getCacheData()).transfer(to);
+                new DataStructuresTransferrer(src, log, mCfg.getCacheData(), mCfg.getCache().noCacheCreate(),
+                    mCfg.overwriteDataStructures()).transfer(to);
             else
                 log.warning("Data structures are not transferred because the destination does not support cache configurations.");
+        }
+    }
+
+    /** Validates locally available destination cache conflict resolvers before cache data is transferred. */
+    private static void validateConflictResolvers(IgniteEx dest, List<CacheConfigurationMigrationEntity> caches) {
+        List<String> missing = new ArrayList<>();
+
+        for (CacheConfigurationMigrationEntity cache : caches) {
+            String name = cache.configuration().getName();
+
+            if (dest.context().cache().cacheDescriptor(name) == null)
+                continue;
+
+            try {
+                IgniteInternalCache<?, ?> destCache = dest.context().cache().getOrStartCache(name);
+
+                if (!destCache.context().conflictNeedResolve())
+                    missing.add(name);
+            }
+            catch (IgniteCheckedException e) {
+                throw new IgniteException("Failed to open destination cache [cache='" + name + "'].", e);
+            }
+        }
+
+        if (!missing.isEmpty()) {
+            throw new IgniteException("Conflict resolution must be configured on the destination servers and client node " +
+                "to preserve conflict versions [caches=" + missing + "]. Use '--skip-cdc-info' to ignore source versions.");
         }
     }
 

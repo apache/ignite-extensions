@@ -43,6 +43,19 @@ public class IgniteToIgniteMigrationConfiguration {
     /** Whether to migrate data structures. */
     private boolean moveDataStructures = true;
 
+    /** Whether existing data structures may be overwritten. */
+    private boolean overwriteDataStructures;
+
+    /** @return Whether existing data structures may be overwritten. */
+    public boolean overwriteDataStructures() {
+        return overwriteDataStructures;
+    }
+
+    /** @param val Whether existing data structures may be overwritten. */
+    public void setOverwriteDataStructures(boolean val) {
+        overwriteDataStructures = val;
+    }
+
     /** Logger. */
     private IgniteLogger log = new JavaLogger();
 

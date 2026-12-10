@@ -638,10 +638,10 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
                     return null;
                 },
                 IgniteException.class,
-                "Migration worker failed."
+                "DataStreamer cannot preserve cache entry conflict versions"
             );
 
-            assertTrue(hasCause(err, "DataStreamer cannot preserve cache entry metadata", Throwable.class));
+            assertTrue(hasCause(err, "DataStreamer cannot preserve cache entry conflict versions", Throwable.class));
             assertEquals(0, dest.cache("streamer-metadata").size());
         }
     }
@@ -724,11 +724,37 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
                 return null;
             },
             IgniteException.class,
-            "Migration worker failed."
+            "Conflict resolution must be configured"
         );
 
         assertTrue(hasCause(err, "Conflict resolution must be configured", Throwable.class));
         assertEquals(0, dest.cache("versions").size());
+    }
+
+    /** Empty source caches do not need conflict resolution or conflict-aware DataStreamer writes. */
+    @Test
+    public void testEmptyCacheWithoutConflictResolver() throws Exception {
+        // Resolver validation requires thick endpoints and does not depend on the clusters' storage mode.
+        assumeTrue(srcInMem && destInMem && srcThick && destThick);
+
+        pluginProvider = null;
+
+        startClusters();
+
+        src.createCache(new CacheConfiguration<Integer, String>("empty-versions"));
+
+        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+
+        migrate(true, true, cfg);
+
+        assertEquals(0, dest.cache("empty-versions").size());
+
+        cfg.getCache().setCreateCacheIfNotExists(true);
+        cfg.getCacheData().setUseDataStreamer(true);
+
+        migrate(true, true, cfg);
+
+        assertEquals(0, dest.cache("empty-versions").size());
     }
 
     /** */

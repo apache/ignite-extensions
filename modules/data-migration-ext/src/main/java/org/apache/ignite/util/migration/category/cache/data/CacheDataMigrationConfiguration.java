@@ -65,6 +65,25 @@ public class CacheDataMigrationConfiguration {
     /** */
     private Consumer<IgniteDataStreamer<Object, Object>> streamerCfg = streamer -> {};
 
+    /** Creates default data transfer settings. */
+    public CacheDataMigrationConfiguration() {
+        // No-op.
+    }
+
+    /** @param cfg Settings to copy. */
+    public CacheDataMigrationConfiguration(CacheDataMigrationConfiguration cfg) {
+        batchSize = cfg.batchSize;
+        readThreads = cfg.readThreads;
+        writeThreads = cfg.writeThreads;
+        queueCapacity = cfg.queueCapacity;
+        readLimit = cfg.readLimit;
+        writeLimit = cfg.writeLimit;
+        skipExpireTime = cfg.skipExpireTime;
+        skipConflictVer = cfg.skipConflictVer;
+        useDataStreamer = cfg.useDataStreamer;
+        streamerCfg = cfg.streamerCfg;
+    }
+
     /** Validates settings before a migration starts. */
     public void validate() {
         positive(batchSize, "batch-size");

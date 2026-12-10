@@ -134,6 +134,11 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         assertTrue(skipMetadata.getCacheData().skipExpireTime());
         assertTrue(skipMetadata.getCacheData().skipConflictVersion());
 
+        IgniteToIgniteMigrationConfiguration overwriteStructures = configuration(parse(
+            "--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml", "--overwrite-data-structures"));
+
+        assertTrue(overwriteStructures.overwriteDataStructures());
+
         IgniteToIgniteMigrationConfiguration noCreate = configuration(parse(
             "--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml", "--no-cache-create"));
 
@@ -203,10 +208,12 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         IgniteToIgniteMigrationConfiguration moveCfg = configuration(moveOptions);
 
         xmlCfg.setMoveDataStructures(false);
+        xmlCfg.setOverwriteDataStructures(true);
 
         IgniteToIgniteMigrationCommandLine.merge(moveCfg, xmlCfg, moveOptions);
 
         assertTrue(moveCfg.moveDataStructures());
+        assertTrue(moveCfg.overwriteDataStructures());
     }
 
     /** CLI streamer options override XML settings while retaining its receiver and other settings. */

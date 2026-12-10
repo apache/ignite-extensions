@@ -148,6 +148,7 @@ Use `bin/ignite-to-ignite.sh --help` for the complete usage summary. The main op
 |`--no-cache-create` |`false` |Skips creation of destination caches.
 |`--create-cache-if-not-exists` |`false` |Creates destination caches if only they don't exist.
 |`--move-data-structures true/false` |`true` |Whether to migrate data-structure state.
+|`--overwrite-data-structures` |`false` |Replace existing destination data structures with source state.
 |`--no-binary-metadata-create` |`false` |Flag to skip binary metadata migration.
 |`--no-mappings-create` |`false` |Flag to skip type-mapping registration.
 |`--skip-cdc-info` |`false` |Flag to ignore source conflict versions.
@@ -176,6 +177,9 @@ Use `bin/ignite-to-ignite.sh --help` for the complete usage summary. The main op
 Thick-source scans can read entry conflict versions and absolute expiration timestamps. The utility preserves them by
 default. Preserving conflict versions requires conflict resolution on destination servers and, for a thick-client
 destination, the migration client node.
+For non-empty selected caches, a thick destination is checked for a conflict resolver on the migration client before
+cache data is transferred. The resolver must also be configured on destination servers. A thick-source DataStreamer
+transfer with non-empty user caches requires `--skip-cdc-info`; this is checked before data transfer.
 
 Thin-client connections do not expose source entry versions or expiration timestamps, so those attributes cannot be
 preserved when the source uses a thin client. With a thick source and thin destination, conflict versions can be
@@ -212,6 +216,11 @@ The example shows both selection and exclusion settings.
 Data structures state is included by default in thick-to-thick migrations. Use `--move-data-structures false` to skip it.
 Thin-client migrations do not transfer data-structure state.
 Data-structure entries receive destination-side versions even when source conflict versions are preserved for user caches.
+`--cache-group-names` selects user caches and does not filter data structures. `--no-cache-create` also prevents the
+creation of missing data-structure backing caches. Existing structures cause migration to fail unless
+`--overwrite-data-structures` is specified. When overwriting a set or queue, the destination collection is cleared before
+source data is written; migration is not atomic. DataStreamer overwrites also require `--allow-overwrite` or a suitable
+receiver. Stop concurrent writes and structure operations during migration.
 
 == Distribution
 

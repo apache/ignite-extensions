@@ -17,6 +17,8 @@
 
 package org.apache.ignite.util.migration.category;
 
+import java.util.List;
+import org.apache.ignite.IgniteException;
 import org.apache.ignite.IgniteLock;
 import org.apache.ignite.IgniteQueue;
 import org.apache.ignite.IgniteSemaphore;
@@ -39,6 +41,8 @@ import org.apache.ignite.plugin.CachePluginProvider;
 import org.apache.ignite.util.migration.AbstractMigrationTest;
 import org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration;
 import org.junit.Test;
+
+import static org.apache.ignite.testframework.GridTestUtils.assertThrows;
 
 /** */
 public class DataStructuresMigrationTest extends AbstractMigrationTest {
@@ -90,10 +94,165 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
         checkDataStructures(true, false);
     }
 
-    /** Data structures migrate even when general cache configuration migration is disabled. */
+    /** Data structures do not create missing backing caches when cache creation is disabled. */
     @Test
     public void testDataStructuresWithoutCacheMigration() throws Exception {
-        checkDataStructures(false, true);
+        startClusters();
+
+        src.atomicLong("counter", 42, true);
+
+        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+
+        cfg.getCache().setNoCacheCreate(true);
+        cfg.getCache().setCacheGroupNames(List.of("unrelated-user-group"));
+
+        assertThrows(log, () -> {
+            migrate(true, true, cfg);
+
+            return null;
+        }, IgniteException.class, "cache creation is disabled");
+
+        assertNull(dest.atomicLong("counter", 0, false));
+    }
+
+    /** Different data structures can share an existing destination backing cache. */
+    @Test
+    public void testDistinctStructuresInExistingCache() throws Exception {
+        startClusters();
+
+        src.atomicLong("source", 42, true);
+        dest.atomicLong("destination", 99, true);
+
+        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+
+        cfg.getCache().setNoCacheCreate(true);
+        cfg.getCache().setCacheGroupNames(List.of("unrelated-user-group"));
+
+        migrate(true, true, cfg);
+
+        assertEquals(42, dest.atomicLong("source", 0, false).get());
+        assertEquals(99, dest.atomicLong("destination", 0, false).get());
+    }
+
+    /** Existing named structures are overwritten only when explicitly requested. */
+    @Test
+    public void testExistingStructureOverwrite() throws Exception {
+        startClusters();
+
+        src.atomicLong("counter", 42, true);
+        dest.atomicLong("counter", 99, true);
+
+        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+
+        assertThrows(log, () -> {
+            migrate(true, true, cfg);
+
+            return null;
+        }, IgniteException.class, "Destination data structure already exists");
+
+        assertEquals(99, dest.atomicLong("counter", 0, false).get());
+
+        cfg.setOverwriteDataStructures(true);
+
+        migrate(true, true, cfg);
+
+        assertEquals(42, dest.atomicLong("counter", 0, false).get());
+    }
+
+    /** Existing queues must not be silently overwritten. */
+    @Test
+    public void testExistingQueue() throws Exception {
+        checkExistingCollection(true, false);
+    }
+
+    /** Existing sets must not be silently overwritten. */
+    @Test
+    public void testExistingSet() throws Exception {
+        checkExistingCollection(false, false);
+    }
+
+    /** DataStreamer also replaces an existing set only after its overwrite configuration is validated. */
+    @Test
+    public void testExistingSetWithDataStreamer() throws Exception {
+        checkExistingCollection(false, true);
+    }
+
+    /** Overwrite must not replace a data structure with one of a different type. */
+    @Test
+    public void testOverwriteDifferentStructureType() throws Exception {
+        startClusters();
+
+        src.<String>set("shared", new CollectionConfiguration()).add("source");
+        dest.<String>queue("shared", 10, new CollectionConfiguration()).add("destination");
+
+        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+
+        cfg.setOverwriteDataStructures(true);
+
+        assertThrows(log, () -> {
+            migrate(true, true, cfg);
+
+            return null;
+        }, IgniteException.class, "different type");
+
+        assertEquals("destination", dest.<String>queue("shared", 0, null).peek());
+    }
+
+    /** Verifies collision detection for collection metadata and backing caches. */
+    private void checkExistingCollection(boolean queue, boolean streamer) throws Exception {
+        startClusters();
+
+        CollectionConfiguration ccfg = new CollectionConfiguration();
+
+        if (queue) {
+            src.<String>queue("shared", 10, ccfg).add("source");
+            dest.<String>queue("shared", 10, ccfg).add("destination");
+        }
+        else {
+            src.<String>set("shared", ccfg).add("source");
+            dest.<String>set("shared", ccfg).add("destination");
+        }
+
+        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+
+        assertThrows(log, () -> {
+            migrate(true, true, cfg);
+
+            return null;
+        }, IgniteException.class, "Destination data structure already exists");
+
+        if (queue)
+            assertEquals("destination", dest.<String>queue("shared", 0, null).peek());
+        else {
+            assertTrue(dest.<String>set("shared", null).contains("destination"));
+            assertFalse(dest.<String>set("shared", null).contains("source"));
+        }
+
+        cfg.setOverwriteDataStructures(true);
+
+        if (streamer) {
+            cfg.getCacheData().setUseDataStreamer(true);
+            cfg.getCacheData().setSkipExpireTime(true);
+
+            assertThrows(log, () -> {
+                migrate(true, true, cfg);
+
+                return null;
+            }, IgniteException.class, "Migration worker failed");
+
+            assertTrue(dest.<String>set("shared", null).contains("destination"));
+
+            cfg.getCacheData().setDataStreamerConfiguration(s -> s.allowOverwrite(true));
+        }
+
+        migrate(true, true, cfg);
+
+        if (queue)
+            assertEquals("source", dest.<String>queue("shared", 0, null).peek());
+        else {
+            assertTrue(dest.<String>set("shared", null).contains("source"));
+            assertFalse(dest.<String>set("shared", null).contains("destination"));
+        }
     }
 
     /** */

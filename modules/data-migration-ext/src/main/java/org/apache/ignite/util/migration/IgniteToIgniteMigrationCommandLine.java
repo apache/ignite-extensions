@@ -59,7 +59,7 @@ public class IgniteToIgniteMigrationCommandLine {
     private static final Set<String> FLAGS = new HashSet<>(Arrays.asList(
         "no-cache-create", "create-cache-if-not-exists", "no-binary-metadata-create",
         "no-mappings-create", "skip-expire-time", "skip-cdc-info", "use-data-streamer",
-        "allow-overwrite"));
+        "allow-overwrite", "overwrite-data-structures"));
 
     /** Data streamer settings. */
     private static final Set<String> STREAMER_OPTIONS = new HashSet<>(Arrays.asList(
@@ -257,6 +257,7 @@ public class IgniteToIgniteMigrationCommandLine {
         cmCfg.setNoCacheCreate(options.containsKey("no-cache-create"));
 
         mCfg.setMoveDataStructures(bool(options, "move-data-structures", true));
+        mCfg.setOverwriteDataStructures(options.containsKey("overwrite-data-structures"));
 
         CacheDataMigrationConfiguration dataCfg = mCfg.getCacheData();
 
@@ -525,6 +526,9 @@ public class IgniteToIgniteMigrationCommandLine {
         if (!options.containsKey("move-data-structures"))
             target.setMoveDataStructures(xml.moveDataStructures());
 
+        if (!options.containsKey("overwrite-data-structures"))
+            target.setOverwriteDataStructures(xml.overwriteDataStructures());
+
         if (!options.containsKey("cache-group-names"))
             dstSel.setCacheGroupNames(new ArrayList<>(srcSel.cacheGroupNames()));
 
@@ -586,6 +590,7 @@ public class IgniteToIgniteMigrationCommandLine {
             "         --no-binary-metadata-create --no-mappings-create --skip-expire-time",
             "         --skip-cdc-info",
             "         --move-data-structures true|false",
+            "         --overwrite-data-structures",
             "         --use-data-streamer [--allow-overwrite] [--per-node-buffer-size N]",
             "         --per-node-parallel-operations N --per-thread-buffer-size N --timeout N --auto-flush-frequency N",
             "         --cache-config-transformer FQN [--cache-config-transformer-parameters key=value,...]",

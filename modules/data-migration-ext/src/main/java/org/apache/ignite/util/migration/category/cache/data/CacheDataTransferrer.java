@@ -182,9 +182,17 @@ public class CacheDataTransferrer extends AbstractCacheDataTransferrer<IgniteEx>
         return batch;
     }
 
-    /** */
+    /**
+     * Opens a scan cursor for a source cache partition.
+     *
+     * @param ig Connected source node.
+     * @param cache Cache name.
+     * @param part Partition number.
+     * @param skipExpireTime Whether to ignore expiration timestamps.
+     * @return Partition scan cursor.
+     */
     @SuppressWarnings("unchecked")
-    private static QueryCursor<CacheMigrationEntry> readCursor(
+    protected static QueryCursor<CacheMigrationEntry> readCursor(
         IgniteEx ig,
         String cache,
         int part,
