@@ -63,7 +63,13 @@ public class BinaryMetadataTransferrer extends AbstractCategoryTransferrer<Ignit
         if (!typeIds.isEmpty() && dest.origin() instanceof IgniteEx ignite) {
             info("Waiting for binary metadata writes on destination servers [types=" + typeIds.size() + "].");
 
-            ignite.compute(ignite.cluster().forServers()).broadcast(new AwaitMetadataWrites(typeIds));
+            try {
+                ignite.compute(ignite.cluster().forServers()).broadcast(new AwaitMetadataWrites(typeIds));
+            }
+            catch (IgniteException e) {
+                throw new IgniteException("Failed to await destination binary metadata writes. Ensure the migration extension " +
+                    "is installed on destination servers or peer class loading is enabled.", e);
+            }
         }
     }
 

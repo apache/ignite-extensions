@@ -38,7 +38,7 @@ NOTE: Thick-client connections provide the broadest set of migration capabilitie
 The thick-client examples contain one `IgniteConfiguration` bean each. Update their discovery addresses for your
 clusters. For a thick source, enable peer class loading on the source cluster or install the extension JAR on its servers.
 When migrating binary metadata from a thick source to a thick destination, enable peer class loading on the destination
-client node and cluster.
+client node and cluster, or install the extension JAR on the destination servers.
 
 [source,shell]
 ----
@@ -69,6 +69,8 @@ Specify exactly one connection option for each endpoint. Source and destination 
 The main settings example `--config examples/config/migration/migration.xml` shows how the migration settings might be assigned.
 
 NOTE: Explicit CLI settings override corresponding XML settings.
+DataStreamer options may be specified on the command line when DataStreamer is enabled in XML. The XML DataStreamer
+configurator is applied first, followed by explicitly supplied CLI settings.
 
 The example enables DataStreamer and skips conflict versions and expiration times. DataStreamer requires a thick-client
 destination, so set `cacheData.useDataStreamer` to `false` before using the example with a thin destination. DataStreamer

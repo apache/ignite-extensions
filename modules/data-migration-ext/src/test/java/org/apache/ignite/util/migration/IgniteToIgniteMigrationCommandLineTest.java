@@ -19,12 +19,16 @@ package org.apache.ignite.util.migration;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import org.apache.ignite.IgniteCache;
+import org.apache.ignite.IgniteDataStreamer;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.configuration.IgniteConfiguration;
+import org.apache.ignite.stream.StreamReceiver;
 import org.apache.ignite.util.migration.category.cache.data.CacheDataMigrationConfiguration;
 import org.apache.ignite.util.migration.endpoint.ThickClientIgniteMigrationEndpoint;
 import org.junit.Test;
@@ -205,6 +209,75 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         assertTrue(moveCfg.moveDataStructures());
     }
 
+    /** CLI streamer options override XML settings while retaining its receiver and other settings. */
+    @Test
+    public void testDataStreamerXmlAndCliSettings() throws Exception {
+        startClusters();
+
+        dest.createCache(new CacheConfiguration<>("streamer-settings"));
+
+        for (boolean cliEnables : List.of(false, true)) {
+            List<String> args = new ArrayList<>(DEFAULT_CONNECTION_ARGS);
+
+            args.addAll(List.of("--config", "migration/migration-cfg.xml", "--per-node-buffer-size", "7", "--timeout", "5000"));
+
+            if (cliEnables) {
+                args.add("--use-data-streamer");
+                args.add("--allow-overwrite");
+            }
+
+            Map<String, String> options = parse(args.toArray(new String[0]));
+
+            IgniteToIgniteMigrationConfiguration cfg = configuration(options);
+            IgniteToIgniteMigrationConfiguration xmlCfg = new IgniteToIgniteMigrationConfiguration();
+
+            xmlCfg.getCacheData().setUseDataStreamer(!cliEnables);
+
+            xmlCfg.getCacheData().setDataStreamerConfiguration(streamer -> {
+                streamer.receiver(new TestStreamReceiver());
+                streamer.keepBinary(true);
+                streamer.perNodeBufferSize(33);
+            });
+
+            IgniteToIgniteMigrationCommandLine.merge(cfg, xmlCfg, options);
+
+            assertTrue(cfg.getCacheData().useDataStreamer());
+
+            try (IgniteDataStreamer<Object, Object> streamer = dest.dataStreamer("streamer-settings")) {
+                cfg.getCacheData().dataStreamerConfiguration().accept(streamer);
+
+                assertEquals(7, streamer.perNodeBufferSize());
+                assertEquals(5000, streamer.timeout());
+                assertTrue(streamer.keepBinary());
+
+                streamer.addData(cliEnables ? 1 : 0, "value");
+            }
+
+            assertEquals("receiver-value", dest.cache("streamer-settings").get(cliEnables ? 1 : 0));
+        }
+
+        Map<String, String> opts = parse("--src-thin", "src:10800", "--dest-client-node-config", "dest.xml",
+            "--config", "migration/migration-cfg.xml", "--timeout", "5000");
+
+        assertThrows(IllegalArgumentException.class, () -> IgniteToIgniteMigrationCommandLine.merge(
+            configuration(opts), new IgniteToIgniteMigrationConfiguration(), opts));
+    }
+
+    /** Streamer settings can be supplied through CLI when the XML enables streaming. */
+    @Test
+    public void testMigrateWithXmlDataStreamerAndCliSettings() throws Exception {
+        startClusters();
+
+        src.createCache(new CacheConfiguration<Integer, String>("xml-streamer")).put(1, "value");
+
+        assertEquals(0, IgniteToIgniteMigrationCommandLine.run(
+            "--src-client-node-config", "migration/source.xml",
+            "--dest-client-node-config", "migration/destination.xml",
+            "--config", "migration/migration.xml", "--timeout", "5000"));
+
+        assertEquals("value", dest.cache("xml-streamer").get(1));
+    }
+
     /** Thick-client migration can use DataStreamer and a destination-aware cache transformer from the CLI. */
     @Test
     public void testMigrateWithDataStreamerAndRenamer() throws Exception {
@@ -307,6 +380,18 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         IllegalArgumentException err = assertThrows(IllegalArgumentException.class, () -> parse(all.toArray(new String[0])));
 
         assertTrue(err.getMessage(), err.getMessage().contains(msg));
+    }
+
+    /** Receiver used to verify that CLI streamer settings do not replace the XML receiver. */
+    private static class TestStreamReceiver implements StreamReceiver<Object, Object> {
+        /** */
+        private static final long serialVersionUID = 0L;
+
+        /** {@inheritDoc} */
+        @Override public void receive(IgniteCache<Object, Object> cache, Collection<Map.Entry<Object, Object>> entries) {
+            for (Map.Entry<Object, Object> entry : entries)
+                cache.put(entry.getKey(), "receiver-" + entry.getValue());
+        }
     }
 
     /** Configurable destination-aware transformer used by the CLI test. */

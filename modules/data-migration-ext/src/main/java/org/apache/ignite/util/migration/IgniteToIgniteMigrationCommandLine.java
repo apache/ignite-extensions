@@ -26,7 +26,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Function;
+import org.apache.ignite.IgniteDataStreamer;
 import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.IgniteSystemProperties;
 import org.apache.ignite.configuration.CacheConfiguration;
@@ -130,11 +132,6 @@ public class IgniteToIgniteMigrationCommandLine {
                 IgniteConfiguration destCfg = options.containsKey("dest-client-node-config")
                     ? nodeConfiguration(destCtx, "destination")
                     : null;
-
-                if (!cfg.noBinaryMetadataCreate() && srcCfg != null && destCfg != null && !destCfg.isPeerClassLoadingEnabled()) {
-                    throw new IllegalArgumentException("Peer class loading must be enabled on the destination client node " +
-                        "when migrating binary metadata from a thick source to a thick destination.");
-                }
 
                 ClientConfiguration srcClientCfg = srcCfg == null
                     ? thinConfiguration(options, "src", srcCtx)
@@ -279,21 +276,22 @@ public class IgniteToIgniteMigrationCommandLine {
         if (options.containsKey("cache-group-names"))
             mCfg.getCache().setCacheGroupNames(Arrays.asList(options.get("cache-group-names").split(",", -1)));
 
-        configureDataStreamer(options, mCfg);
+        configureDataStreamer(options, mCfg, options.containsKey("config"));
 
         return mCfg;
     }
 
     /** */
-    private static void configureDataStreamer(Map<String, String> options, IgniteToIgniteMigrationConfiguration cfg) {
-        if (!options.containsKey("use-data-streamer")) {
-            if (STREAMER_OPTIONS.stream().anyMatch(options::containsKey))
-                throw new IllegalArgumentException("DataStreamer settings require '--use-data-streamer'.");
+    private static void configureDataStreamer(Map<String, String> options, IgniteToIgniteMigrationConfiguration cfg, boolean deferXml) {
+        if (options.containsKey("use-data-streamer"))
+            cfg.getCacheData().setUseDataStreamer(true);
 
-            return;
-        }
+        boolean hasSettings = STREAMER_OPTIONS.stream().anyMatch(options::containsKey);
 
-        if (!options.containsKey("dest-client-node-config"))
+        if (!cfg.getCacheData().useDataStreamer() && hasSettings && !deferXml)
+            throw new IllegalArgumentException("DataStreamer settings require '--use-data-streamer' or XML configuration.");
+
+        if (cfg.getCacheData().useDataStreamer() && !options.containsKey("dest-client-node-config"))
             throw new IllegalArgumentException("DataStreamer requires '--dest-client-node-config'.");
 
         Map<String, Integer> values = new HashMap<>();
@@ -310,10 +308,16 @@ public class IgniteToIgniteMigrationCommandLine {
             }
         }
 
-        cfg.getCacheData().setUseDataStreamer(true);
+        if (!hasSettings)
+            return;
+
+        Consumer<IgniteDataStreamer<Object, Object>> xmlCfg = cfg.getCacheData().dataStreamerConfiguration();
 
         cfg.getCacheData().setDataStreamerConfiguration(streamer -> {
-            streamer.allowOverwrite(options.containsKey("allow-overwrite"));
+            xmlCfg.accept(streamer);
+
+            if (options.containsKey("allow-overwrite"))
+                streamer.allowOverwrite(true);
 
             if (values.containsKey("per-node-buffer-size"))
                 streamer.perNodeBufferSize(values.get("per-node-buffer-size"));
@@ -561,10 +565,12 @@ public class IgniteToIgniteMigrationCommandLine {
         if (!options.containsKey("queue-capacity"))
             dstData.setQueueCapacity(srcData.queueCapacity());
 
-        if (!options.containsKey("use-data-streamer")) {
+        if (!options.containsKey("use-data-streamer"))
             dstData.setUseDataStreamer(srcData.useDataStreamer());
-            dstData.setDataStreamerConfiguration(srcData.dataStreamerConfiguration());
-        }
+
+        dstData.setDataStreamerConfiguration(srcData.dataStreamerConfiguration());
+
+        configureDataStreamer(options, target, false);
     }
 
     /** */

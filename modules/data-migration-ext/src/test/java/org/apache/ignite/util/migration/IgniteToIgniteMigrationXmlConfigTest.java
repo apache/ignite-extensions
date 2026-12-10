@@ -17,8 +17,6 @@
 
 package org.apache.ignite.util.migration;
 
-import java.io.ByteArrayOutputStream;
-import java.io.PrintStream;
 import org.apache.ignite.IgniteException;
 import org.apache.ignite.configuration.ClientConfiguration;
 import org.apache.ignite.configuration.IgniteConfiguration;
@@ -36,24 +34,42 @@ import static org.apache.ignite.util.migration.IgniteToIgniteMigrationCommandLin
 
 /** Spring XML connection configuration and cluster identity validation tests. */
 public class IgniteToIgniteMigrationXmlConfigTest extends AbstractMigrationTest {
-    /** Binary metadata migration rejects a thick destination configuration without P2P. */
+    /** Disables P2P on destination nodes when checking installed extension classes. */
+    private boolean noDestP2p;
+
+    /** {@inheritDoc} */
+    @Override protected boolean isMultiJvm() {
+        return noDestP2p;
+    }
+
+    /** {@inheritDoc} */
+    @Override protected IgniteConfiguration getConfiguration(String name) throws Exception {
+        IgniteConfiguration cfg = super.getConfiguration(name);
+
+        if (noDestP2p && name.startsWith(DEST))
+            cfg.setPeerClassLoadingEnabled(false);
+
+        return cfg;
+    }
+
+    /** Binary metadata transfer works without destination P2P when the extension is installed on servers. */
     @Test
-    public void testBinaryMetadataRequiresPeerClassLoading() {
-        ByteArrayOutputStream err = new java.io.ByteArrayOutputStream();
-        PrintStream original = System.err;
+    public void testBinaryMetadataWithoutPeerClassLoading() throws Exception {
+        noDestP2p = true;
 
-        try {
-            System.setErr(new java.io.PrintStream(err));
+        startClusters();
 
-            assertEquals(1, IgniteToIgniteMigrationCommandLine.run(
-                "--src-client-node-config", "migration/source.xml",
-                "--dest-client-node-config", "migration/no-p2p.xml"));
-        }
-        finally {
-            System.setErr(original);
-        }
+        src.createCache(new org.apache.ignite.configuration.CacheConfiguration<Integer, Object>("binary-no-p2p"))
+            .put(1, src.binary().builder("migration.NoP2pType").setField("field", 42).build());
 
-        assertTrue(err.toString().contains("Peer class loading must be enabled on the destination client node"));
+        assertEquals(0, IgniteToIgniteMigrationCommandLine.run(
+            "--src-client-node-config", "migration/source.xml",
+            "--dest-client-node-config", "migration/no-p2p.xml",
+            "--skip-cdc-info"));
+
+        assertNotNull(dest.binary().type("migration.NoP2pType"));
+        assertEquals(42, (int)dest.cache("binary-no-p2p").<Integer, org.apache.ignite.binary.BinaryObject>withKeepBinary()
+            .get(1).field("field"));
     }
 
     /** A valid XML with one IgniteConfiguration bean loads and produces a client-mode configuration. */
