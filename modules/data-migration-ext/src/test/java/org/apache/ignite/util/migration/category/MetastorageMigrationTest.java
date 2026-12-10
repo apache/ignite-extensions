@@ -18,13 +18,20 @@
 package org.apache.ignite.util.migration.category;
 
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.apache.ignite.cache.query.SqlFieldsQuery;
 import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.processors.cluster.ClusterIdAndTag;
 import org.apache.ignite.util.migration.AbstractMigrationTest;
+import org.apache.ignite.util.migration.IgniteMigrationCategory;
+import org.apache.ignite.util.migration.IgniteMigrationConsumer;
 import org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration;
 import org.apache.ignite.util.migration.category.metastorage.MetastorageKeyFilter;
+import org.apache.ignite.util.migration.category.metastorage.MetastorageMigrationConfiguration;
+import org.apache.ignite.util.migration.category.metastorage.MetastorageTransferrer;
 import org.junit.Test;
 
 /** Distributed metastorage migration tests. */
@@ -38,9 +45,12 @@ public class MetastorageMigrationTest extends AbstractMigrationTest {
         startClusters();
 
         src.cluster().baselineAutoAdjustEnabled(false);
+        dest.cluster().baselineAutoAdjustEnabled(true);
 
         src.context().distributedMetastorage().write("migration.first", "value");
         src.context().distributedMetastorage().write("migration.second", "other");
+
+        dest.context().distributedMetastorage().write("migration.first", "retained");
 
         sql(src, "CREATE TABLE DMS_MIGRATION_TEST (ID INT PRIMARY KEY, VAL VARCHAR) WITH \"BACKUPS=0\"");
         sql(src, "INSERT INTO DMS_MIGRATION_TEST VALUES (1, 'value')");
@@ -52,12 +62,14 @@ public class MetastorageMigrationTest extends AbstractMigrationTest {
 
         assertEquals(Boolean.FALSE, srcBaselineAutoAdjustEnabled);
 
+        Boolean destBaselineAutoAdjustEnabled = dest.context().distributedMetastorage().read(BASELINE_AUTO_ADJUST_ENABLED_KEY);
+
         migrate(true, true, new IgniteToIgniteMigrationConfiguration());
 
-        assertEquals("value", dest.context().distributedMetastorage().read("migration.first"));
-        assertEquals("other", dest.context().distributedMetastorage().read("migration.second"));
+        assertEquals("retained", dest.context().distributedMetastorage().read("migration.first"));
+        assertNull(dest.context().distributedMetastorage().read("migration.second"));
 
-        assertEquals(srcBaselineAutoAdjustEnabled, dest.context().distributedMetastorage().read(BASELINE_AUTO_ADJUST_ENABLED_KEY));
+        assertEquals(destBaselineAutoAdjustEnabled, dest.context().distributedMetastorage().read(BASELINE_AUTO_ADJUST_ENABLED_KEY));
 
         assertEquals(sql(src, "SELECT ID, VAL FROM DMS_MIGRATION_VIEW"), sql(dest, "SELECT ID, VAL FROM DMS_MIGRATION_VIEW"));
 
@@ -77,8 +89,15 @@ public class MetastorageMigrationTest extends AbstractMigrationTest {
         src.context().distributedMetastorage().write("migration.keep", "value");
         src.context().distributedMetastorage().write("secret.password", "pwd");
         src.context().distributedMetastorage().write("Config.SkipMe", "v");
+        src.context().distributedMetastorage().write("migration.prefix.entry", "prefix-value");
+        src.context().distributedMetastorage().write("migration.other", "not-selected");
 
         IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+
+        cfg.getMetastorage().setIncludedKeys(List.of("migration.keep", "secret.password", "ignite.internal.cluster.id.tag"));
+        cfg.getMetastorage().setIncludedPrefixes(List.of("Config.", "migration.prefix."));
+
+        dest.context().distributedMetastorage().write("migration.keep", "old");
 
         cfg.getMetastorage().filter(new MetastorageKeyFilter(
             Collections.singleton("SECRET.Password"),
@@ -88,8 +107,70 @@ public class MetastorageMigrationTest extends AbstractMigrationTest {
         migrate(true, true, cfg);
 
         assertEquals("value", dest.context().distributedMetastorage().read("migration.keep"));
+        assertEquals("prefix-value", dest.context().distributedMetastorage().read("migration.prefix.entry"));
+        assertNull(dest.context().distributedMetastorage().read("migration.other"));
         assertNull(dest.context().distributedMetastorage().read("secret.password"));
         assertNull(dest.context().distributedMetastorage().read("Config.SkipMe"));
+        assertEquals(dest.cluster().id(), ((ClusterIdAndTag)dest.context().distributedMetastorage()
+            .read("ignite.internal.cluster.id.tag")).id());
+    }
+
+    /** Wildcard selects every source key, including internal keys and views, subject to explicit exclusions. */
+    @Test
+    public void testMetastorageWildcard() throws Exception {
+        startClusters();
+
+        src.context().distributedMetastorage().write("migration.first", "value");
+        src.context().distributedMetastorage().write("migration.second", "value");
+
+        sql(src, "CREATE TABLE WILDCARD_TEST (ID INT PRIMARY KEY, VAL INT)");
+        sql(src, "CREATE VIEW WILDCARD_VIEW AS SELECT ID FROM WILDCARD_TEST");
+
+        Set<String> srcKeys = new HashSet<>();
+
+        src.context().distributedMetastorage().iterate("", (key, val) -> srcKeys.add(key));
+
+        assertTrue(srcKeys.contains("ignite.internal.cluster.id.tag"));
+        assertTrue(srcKeys.stream().anyMatch(key -> key.startsWith("ignite.internal.sql.view.")));
+
+        MetastorageMigrationConfiguration cfg = new MetastorageMigrationConfiguration();
+
+        cfg.setIncludedKeys(List.of("*"));
+
+        Set<String> transferred = new HashSet<>();
+
+        IgniteMigrationConsumer<Object> consumer = new IgniteMigrationConsumer<>() {
+            @Override public <ENTITY> void accept(IgniteMigrationCategory category, ENTITY entity) {
+                transferred.add((String)((Map.Entry<?, ?>)entity).getKey());
+            }
+
+            @Override public Object origin() {
+                return this;
+            }
+
+            @Override public void connect() {
+                // No-op.
+            }
+
+            @Override public void close() {
+                // No-op.
+            }
+        };
+
+        new MetastorageTransferrer(src, false, log, cfg).transfer(consumer);
+
+        assertEquals(srcKeys, transferred);
+
+        cfg.filter(new MetastorageKeyFilter(List.of("migration.first"), List.of("migration.second")));
+
+        transferred.clear();
+
+        new MetastorageTransferrer(src, false, log, cfg).transfer(consumer);
+
+        srcKeys.remove("migration.first");
+        srcKeys.remove("migration.second");
+
+        assertEquals(srcKeys, transferred);
     }
 
     /** Executes SQL against the PUBLIC schema. */

@@ -83,7 +83,7 @@ public class IgniteToIgniteMigrationCommandLine {
      * @return Result code.
      */
     static int run(String... args) {
-        if (args.length == 1 && (isHelp(args[0]) || "--help".equals(args[0]))) {
+        if (Arrays.asList(args).contains("--help") || args.length == 1 && isHelp(args[0])) {
             usage();
 
             return 0;
@@ -531,6 +531,8 @@ public class IgniteToIgniteMigrationCommandLine {
         MetastorageMigrationConfiguration srcMeta = xml.getMetastorage();
 
         dstMeta.setFilters(new ArrayList<>(srcMeta.filters()));
+        dstMeta.setIncludedKeys(new ArrayList<>(srcMeta.includedKeys()));
+        dstMeta.setIncludedPrefixes(new ArrayList<>(srcMeta.includedPrefixes()));
 
         CacheDataMigrationConfiguration dstData = target.getCacheData();
         CacheDataMigrationConfiguration srcData = xml.getCacheData();
@@ -581,7 +583,7 @@ public class IgniteToIgniteMigrationCommandLine {
             "         --use-data-streamer [--allow-overwrite] [--per-node-buffer-size N]",
             "         --per-node-parallel-operations N --per-thread-buffer-size N --timeout N --auto-flush-frequency N",
             "         --cache-config-transformer FQN [--cache-config-transformer-parameters key=value,...]",
-            "         --destination FQN (custom MigrationDestination instead of a built-in destination)",
+            "         --destination FQN (custom IgniteMigrationConsumer instead of a built-in destination)",
             "         --help");
     }
 }

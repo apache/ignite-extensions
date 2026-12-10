@@ -81,7 +81,7 @@ public class IgniteToIgniteMigration {
                 throw new IgniteException("Source and destination must be different clusters.");
 
             if (src instanceof IgniteEx src0)
-                runThickSrckPipeline(to, src0, mCfg);
+                runThickSrcPipeline(to, src0, mCfg);
             else
                 runThinSrcPipeline(to, (IgniteClient)src, mCfg);
 
@@ -91,7 +91,7 @@ public class IgniteToIgniteMigration {
     }
 
     /** Runs the migration with a {@link Ignite} client connection. */
-    private static void runThickSrckPipeline(IgniteMigrationConsumer<?> to, IgniteEx src, IgniteToIgniteMigrationConfiguration mCfg) {
+    private static void runThickSrcPipeline(IgniteMigrationConsumer<?> to, IgniteEx src, IgniteToIgniteMigrationConfiguration mCfg) {
         IgniteLogger log = mCfg.logger();
 
         if (!mCfg.noBinaryMetadataCreate() && supports(to, IgniteMigrationCategory.BINARY_METADATA, log))
@@ -100,7 +100,7 @@ public class IgniteToIgniteMigration {
         if (!mCfg.noMappingsCreate() && supports(to, IgniteMigrationCategory.TYPE_MAPPING, log))
             new TypeMappingsTransferrer(src, log).transfer(to);
 
-        CacheConfigurationsTransferrer cacheCftTransferrer = new CacheConfigurationsTransferrer(src, mCfg.getCache(), log);
+        CacheConfigurationsTransferrer cacheCfgTransferrer = new CacheConfigurationsTransferrer(src, mCfg.getCache(), log);
 
         boolean cacheCfgSupported = supports(to, IgniteMigrationCategory.CACHE_CONFIGURATION, log);
         boolean cacheEntrySupported = supports(to, IgniteMigrationCategory.CACHE_ENTRY, log);
@@ -111,11 +111,11 @@ public class IgniteToIgniteMigration {
         }
 
         if (cacheCfgSupported)
-            cacheCftTransferrer.transfer(to);
+            cacheCfgTransferrer.transfer(to);
         else if (cacheEntrySupported)
-            cacheCftTransferrer.prepare();
+            cacheCfgTransferrer.prepare();
 
-        List<CacheConfigurationMigrationEntity> preparedCaches = cacheCftTransferrer.cachesConfigurations();
+        List<CacheConfigurationMigrationEntity> preparedCaches = cacheCfgTransferrer.cachesConfigurations();
 
         if (supports(to, IgniteMigrationCategory.METASTORAGE_ENTRY, log)) {
             // A custom destination can receive metastorage entries through its category handler.

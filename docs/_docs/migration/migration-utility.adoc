@@ -198,8 +198,14 @@ thin-source migration does not transfer distributed metastorage, SQL views, or d
 
 == Distributed metastorage and data structures
 
-Distributed metastorage is transferred only from a thick source to a thick destination. Distributed entries
-are copied unless filtered. The example filters the exact key `secret.key` and the case-insensitive prefix `secret.`.
+Distributed metastorage is transferred only from a thick source to a thick destination. By default, only SQL view
+entries are selected, subject to the existing SQL-schema check. To transfer additional entries explicitly, configure
+`metastorage.includedKeys` and `metastorage.includedPrefixes` in the migration XML. These exact keys and prefixes are
+case-sensitive. To select all entries, specify `*` in `metastorage.includedKeys`. The selected entries overwrite
+destination values. Cluster identity and graceful-shutdown keys, and SQL views that fail the SQL-schema check, are
+excluded unless `*` is specified. The `*` selection includes these internal entries and can overwrite destination
+cluster identity and settings. Optional `metastorage.filters` exclude matching keys even when `*` is specified.
+The example shows both selection and exclusion settings.
 
 Data structures state is included by default in thick-to-thick migrations. Use `--move-data-structures false` to skip it.
 Thin-client migrations do not transfer data-structure state.

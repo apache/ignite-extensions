@@ -38,12 +38,6 @@ import org.apache.ignite.util.migration.category.cache.data.CacheMigrationEntry;
 /** Transfers values from existing data-structure backing caches. */
 public class DataStructuresTransferrer extends AbstractCategoryTransferrer<IgniteEx, CacheMigrationEntry> {
     /** */
-    private final IgniteEx src;
-
-    /** */
-    private final IgniteLogger log;
-
-    /** */
     private final CacheDataMigrationConfiguration mCfg;
 
     /**
@@ -54,14 +48,12 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
     public DataStructuresTransferrer(IgniteEx src, IgniteLogger log, CacheDataMigrationConfiguration mCfg) {
         super(src, IgniteMigrationCategory.CACHE_ENTRY, CacheMigrationEntry.class, log);
 
-        this.src = src;
-        this.log = log;
         this.mCfg = mCfg;
     }
 
     /** Transfers backing-cache entries using the source cache names. */
     @Override protected void doTransfer(IgniteMigrationConsumer<?> dest) {
-        List<CacheConfigurationMigrationEntity> caches = CacheConfigurationsTransferrer.sourceCaches(src, CacheType.DATA_STRUCTURES);
+        List<CacheConfigurationMigrationEntity> caches = CacheConfigurationsTransferrer.sourceCaches(origin, CacheType.DATA_STRUCTURES);
 
         for (CacheConfigurationMigrationEntity cache : caches) {
             CacheConfigurationMigrationEntity entity = new CacheConfigurationMigrationEntity(
@@ -75,7 +67,7 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
             dest.accept(IgniteMigrationCategory.CACHE_CONFIGURATION, entity);
         }
 
-        new DataTransferrer(src, log, mCfg, caches).transfer(dest);
+        new DataTransferrer(origin, log, mCfg, caches).transfer(dest);
     }
 
     /** Rebases cluster timestamps without transferring source node or thread ownership. */

@@ -42,6 +42,17 @@
         <property name="cacheData.skipConflictVersion" value="true"/>
         <property name="cacheData.useDataStreamer" value="true"/>
 
+        <!-- Explicitly selected metastorage keys can overwrite values on the destination. -->
+        <property name="metastorage.includedKeys">
+            <list>
+                <value>application.migration.key</value>
+            </list>
+        </property>
+        <property name="metastorage.includedPrefixes">
+            <list>
+                <value>application.migration.</value>
+            </list>
+        </property>
         <property name="metastorage.filters">
             <list>
                 <bean class="org.apache.ignite.util.migration.category.metastorage.MetastorageKeyFilter">

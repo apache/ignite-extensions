@@ -27,6 +27,47 @@ public class MetastorageMigrationConfiguration {
     /** */
     private final List<MetastorageKeyFilter> filters = new ArrayList<>();
 
+    /** Additional exact keys selected for transfer; {@code *} selects all keys. */
+    private final List<String> includedKeys = new ArrayList<>();
+
+    /** Additional key prefixes selected for transfer. */
+    private final List<String> includedPrefixes = new ArrayList<>();
+
+    /** @return Additional exact keys selected for transfer. */
+    public List<String> includedKeys() {
+        return Collections.unmodifiableList(includedKeys);
+    }
+
+    /** @param keys Additional exact keys selected for transfer; {@code *} selects all keys. */
+    public void setIncludedKeys(List<String> keys) {
+        replace(includedKeys, keys);
+    }
+
+    /** @return Additional key prefixes selected for transfer. */
+    public List<String> includedPrefixes() {
+        return Collections.unmodifiableList(includedPrefixes);
+    }
+
+    /** @param prefixes Additional nonempty key prefixes selected for transfer. */
+    public void setIncludedPrefixes(List<String> prefixes) {
+        replace(includedPrefixes, prefixes);
+    }
+
+    /** Replaces selected keys or prefixes. */
+    private static void replace(List<String> target, List<String> vals) {
+        List<String> checked = new ArrayList<>();
+
+        for (String val : vals) {
+            if (val == null || val.isEmpty())
+                throw new IllegalArgumentException("Metastorage keys and prefixes must not be empty.");
+
+            checked.add(val);
+        }
+
+        target.clear();
+        target.addAll(checked);
+    }
+
     /**
      * Adds a records filter.
      *

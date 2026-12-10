@@ -93,10 +93,11 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         assertEquals("DataStreamer requires '--dest-client-node-config'.", err.getMessage());
     }
 
-    /** Help succeeds without any connection parameters. */
+    /** Help succeeds even with other, invalid connection parameters. */
     @Test
     public void testHelp() {
         assertEquals(0, IgniteToIgniteMigrationCommandLine.run("--help"));
+        assertEquals(0, IgniteToIgniteMigrationCommandLine.run("--src-thin", "invalid", "--help", "--unknown"));
     }
 
     /** Cache definitions expose cache-specific filter and configuration transformer settings. */
@@ -174,6 +175,8 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
             assertEquals(128, cfg.getCacheData().queueCapacity());
 
             assertEquals(1, cfg.getMetastorage().filters().size());
+            assertEquals(java.util.List.of("migration.key"), cfg.getMetastorage().includedKeys());
+            assertEquals(java.util.List.of("migration.prefix."), cfg.getMetastorage().includedPrefixes());
 
             assertSame(transformer, cfg.getCache().cacheConfigurationTransformer());
         }

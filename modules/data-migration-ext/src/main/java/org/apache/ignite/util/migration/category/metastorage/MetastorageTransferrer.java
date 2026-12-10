@@ -69,9 +69,21 @@ public class MetastorageTransferrer extends AbstractCategoryTransferrer<IgniteEx
     @Override protected void doTransfer(IgniteMigrationConsumer<?> dest) {
         List<MetastorageKeyFilter> filters = mCfg.filters();
 
+        boolean allKeys = mCfg.includedKeys().contains("*");
+
+        if (!mCfg.includedKeys().isEmpty() || !mCfg.includedPrefixes().isEmpty()) {
+            log.warning(allKeys
+                ? "All metastorage entries are selected, including cluster identity and internal settings; " +
+                    "destination values can be overwritten."
+                : "Explicitly selected metastorage entries can overwrite destination values.");
+        }
+
         try {
             origin.context().distributedMetastorage().iterate("", (key, val) -> {
-                if (!portable(key, hasSqlSchemas) || filters.stream().anyMatch(filter -> filter.test(key))) {
+                boolean selected = allKeys || key.toLowerCase(Locale.ROOT).startsWith(VIEW_PREFIX) || mCfg.includedKeys().contains(key) ||
+                    mCfg.includedPrefixes().stream().anyMatch(key::startsWith);
+
+                if (!selected || !allKeys && !portable(key, hasSqlSchemas) || filters.stream().anyMatch(filter -> filter.test(key))) {
                     info("Skipped distributed metastorage entry [key='" + key + "', reason='filtered out'].");
 
                     return;

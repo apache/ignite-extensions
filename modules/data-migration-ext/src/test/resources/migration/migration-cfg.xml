@@ -45,6 +45,8 @@
         <property name="cacheData.skipConflictVersion" value="true"/>
         <property name="cacheData.useDataStreamer" value="false"/>
 
+        <property name="metastorage.includedKeys"><list><value>migration.key</value></list></property>
+        <property name="metastorage.includedPrefixes"><list><value>migration.prefix.</value></list></property>
         <property name="metastorage.filters">
             <list>
                 <bean class="org.apache.ignite.util.migration.category.metastorage.MetastorageKeyFilter">
