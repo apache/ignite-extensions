@@ -17,6 +17,7 @@
 
 package org.apache.ignite.util.migration.category;
 
+import java.net.URLClassLoader;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -33,6 +34,7 @@ import javax.cache.expiry.CreatedExpiryPolicy;
 import javax.cache.expiry.Duration;
 import org.apache.ignite.IgniteCache;
 import org.apache.ignite.IgniteException;
+import org.apache.ignite.binary.BinaryObject;
 import org.apache.ignite.binary.BinaryType;
 import org.apache.ignite.cache.CacheAtomicityMode;
 import org.apache.ignite.cache.QueryEntity;
@@ -642,6 +644,63 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
             assertTrue(hasCause(err, "DataStreamer cannot preserve cache entry metadata", Throwable.class));
             assertEquals(0, dest.cache("streamer-metadata").size());
         }
+    }
+
+    /** DataStreamer overwrite can transfer binary objects without their Java classes on destination servers. */
+    @Test
+    public void testDataStreamerOverwriteWithoutValueClass() throws Exception {
+        // DataStreamer requires a thick destination; binary handling does not depend on persistence.
+        assumeTrue(srcInMem && destInMem && destThick);
+
+        startClusters();
+
+        String typeName = "migration.unavailable.Value";
+
+        assertThrows(log, () -> Class.forName(typeName), ClassNotFoundException.class, typeName);
+
+        CacheConfiguration<Integer, Object> cacheCfg = new CacheConfiguration<Integer, Object>("streamer-binary")
+            .setAffinity(new RendezvousAffinityFunction(false, 16));
+
+        IgniteCache<Integer, Object> cache = src.createCache(cacheCfg);
+
+        // The precompiled fixture is outside the normal classpath root so destination servers cannot load it.
+        try (URLClassLoader ldr = new URLClassLoader(new java.net.URL[] {getClass().getResource("/migration/isolated/")}, null)) {
+            Class<?> cls = ldr.loadClass(typeName);
+
+            Object val = cls.getConstructor(String.class).newInstance("source");
+
+            cache.put(1, val);
+        }
+
+        dest.createCache(new CacheConfiguration<>(cacheCfg)).put(1, "previous");
+
+        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+
+        cfg.getCache().setCreateCacheIfNotExists(true);
+        cfg.getCacheData().setUseDataStreamer(true);
+        cfg.getCacheData().setSkipConflictVersion(true);
+        cfg.getCacheData().setDataStreamerConfiguration(streamer -> streamer.allowOverwrite(true));
+
+        migrate(srcThick, true, cfg);
+
+        Collection<Boolean> clsAvailable = dest.compute(dest.cluster().forServers()).broadcast((IgniteCallable<Boolean>)() -> {
+            try {
+                Class.forName(typeName);
+
+                return true;
+            }
+            catch (ClassNotFoundException ignored) {
+                return false;
+            }
+        });
+
+        assertEquals(CLUSTER_NODES, clsAvailable.size());
+        assertFalse("Value class must be absent on every destination server", clsAvailable.contains(true));
+
+        BinaryObject migrated = dest.cache("streamer-binary").<Integer, BinaryObject>withKeepBinary().get(1);
+
+        assertEquals(typeName, migrated.type().typeName());
+        assertEquals("source", migrated.field("value"));
     }
 
     /** */
