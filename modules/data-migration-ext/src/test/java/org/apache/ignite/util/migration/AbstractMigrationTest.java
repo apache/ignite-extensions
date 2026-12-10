@@ -301,8 +301,13 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
     }
 
     /** Accepts records while retaining their versions, as a conflict-enabled destination does. */
-    private static class TestConflictResolver<K, V> extends GridCacheManagerAdapter<K, V>
+    protected static class TestConflictResolver<K, V> extends GridCacheManagerAdapter<K, V>
         implements CacheConflictResolutionManager<K, V>, CacheVersionConflictResolver {
+        /** */
+        public TestConflictResolver() {
+            // No-op.
+        }
+
         /** {@inheritDoc} */
         @Override public CacheVersionConflictResolver conflictResolver() {
             return this;

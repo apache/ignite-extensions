@@ -203,6 +203,7 @@ are copied unless filtered. The example filters the exact key `secret.key` and t
 
 Data structures state is included by default in thick-to-thick migrations. Use `--move-data-structures false` to skip it.
 Thin-client migrations do not transfer data-structure state.
+Data-structure entries receive destination-side versions even when source conflict versions are preserved for user caches.
 
 == Distribution
 

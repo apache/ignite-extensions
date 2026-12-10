@@ -21,14 +21,63 @@ import org.apache.ignite.IgniteLock;
 import org.apache.ignite.IgniteQueue;
 import org.apache.ignite.IgniteSemaphore;
 import org.apache.ignite.IgniteSet;
+import org.apache.ignite.Ignition;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.configuration.CollectionConfiguration;
+import org.apache.ignite.internal.IgniteEx;
+import org.apache.ignite.internal.processors.cache.CacheConflictResolutionManager;
+import org.apache.ignite.internal.processors.cache.CacheType;
+import org.apache.ignite.internal.processors.cache.DynamicCacheDescriptor;
+import org.apache.ignite.internal.processors.cache.GridCacheContext;
+import org.apache.ignite.internal.processors.cache.persistence.CacheDataRow;
+import org.apache.ignite.internal.processors.cache.version.GridCacheVersion;
+import org.apache.ignite.lang.IgniteCallable;
+import org.apache.ignite.plugin.AbstractCachePluginProvider;
+import org.apache.ignite.plugin.AbstractTestPluginProvider;
+import org.apache.ignite.plugin.CachePluginContext;
+import org.apache.ignite.plugin.CachePluginProvider;
 import org.apache.ignite.util.migration.AbstractMigrationTest;
 import org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration;
 import org.junit.Test;
 
 /** */
 public class DataStructuresMigrationTest extends AbstractMigrationTest {
+    /** User-cache conflict versions can be preserved without a resolver for data-structure caches. */
+    @Test
+    public void testDataStructuresWithUserCacheConflictVersions() throws Exception {
+        pluginProvider = UserCacheConflictPlugin::new;
+
+        startClusters();
+
+        src.createCache(new CacheConfiguration<Integer, String>("user-cache")).put(1, "value");
+        src.atomicLong("counter", 42, true);
+
+        GridCacheVersion srcVer = cacheVersion(src, "user-cache", 1);
+
+        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+
+        assertFalse(cfg.getCacheData().skipConflictVersion());
+
+        migrate(true, true, cfg);
+
+        assertEquals("value", dest.cache("user-cache").get(1));
+        assertEquals(srcVer, cacheVersion(dest, "user-cache", 1));
+        assertTrue(dest.cachex("user-cache").context().conflictNeedResolve());
+        assertEquals(42, dest.atomicLong("counter", 0, false).get());
+
+        int dataStructureCaches = 0;
+
+        for (DynamicCacheDescriptor desc : dest.context().cache().cacheDescriptors().values()) {
+            if (desc.cacheType() == CacheType.DATA_STRUCTURES) {
+                dataStructureCaches++;
+
+                assertFalse(dest.context().cache().getOrStartCache(desc.cacheName()).context().conflictNeedResolve());
+            }
+        }
+
+        assertTrue(dataStructureCaches > 0);
+    }
+
     /** */
     @Test
     public void testDataStructures() throws Exception {
@@ -117,7 +166,7 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
 
         IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
 
-        mCfg.getCacheData().setSkipConflictVersion(true);
+        mCfg.getCacheData().setSkipConflictVersion(!streamer);
         mCfg.getCacheData().setSkipExpireTime(true);
         mCfg.getCacheData().setBatchSize(10);
         mCfg.getCacheData().setUseDataStreamer(streamer);
@@ -147,5 +196,46 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
         assertTrue(dest.set("set", null).contains("item"));
         assertEquals("first", dest.queue("queue", 0, null).poll());
         assertEquals("second", dest.queue("queue", 0, null).poll());
+    }
+
+    /** Reads the conflict version from the primary server. */
+    private static GridCacheVersion cacheVersion(IgniteEx node, String cacheName, Object key) {
+        IgniteCallable<GridCacheVersion> readVer = () -> {
+            GridCacheContext<?, ?> ctx = ((IgniteEx)Ignition.localIgnite()).cachex(cacheName).context();
+
+            ctx.shared().database().checkpointReadLock();
+
+            try {
+                CacheDataRow row = ctx.offheap().read(ctx, ctx.toCacheKeyObject(key));
+
+                return row.version().conflictVersion();
+            }
+            finally {
+                ctx.shared().database().checkpointReadUnlock();
+            }
+        };
+
+        return node.compute(node.cluster().forNode(node.affinity(cacheName).mapKeyToNode(key))).call(readVer);
+    }
+
+    /** Installs conflict resolution only on the user cache, as in a CDC configuration. */
+    private static class UserCacheConflictPlugin extends AbstractTestPluginProvider {
+        /** {@inheritDoc} */
+        @Override public String name() {
+            return "UserCacheConflictResolver";
+        }
+
+        /** {@inheritDoc} */
+        @Override public CachePluginProvider createCacheProvider(CachePluginContext ctx) {
+            if (!"user-cache".equals(ctx.igniteCacheConfiguration().getName()))
+                return null;
+
+            return new AbstractCachePluginProvider() {
+                /** {@inheritDoc} */
+                @Override public Object createComponent(Class cls) {
+                    return cls == CacheConflictResolutionManager.class ? new TestConflictResolver<>() : null;
+                }
+            };
+        }
     }
 }

@@ -130,6 +130,11 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
             super(src, log, cfg, caches, CacheType.DATA_STRUCTURES);
         }
 
+        /** Data-structure entries use destination versions rather than user-cache CDC conflict versions. */
+        @Override protected boolean preserveConflictVersions() {
+            return false;
+        }
+
         /** {@inheritDoc} */
         @Override protected Object destinationValue(GridCacheContext<?, ?> ctx, CacheMigrationEntry entry) {
             return prepareDestinationValue(ctx, entry);

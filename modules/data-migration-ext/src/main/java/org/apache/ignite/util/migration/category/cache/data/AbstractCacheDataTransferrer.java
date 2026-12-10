@@ -266,6 +266,11 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
     /** @return Whether the source scan provides entry versions and expiry timestamps. */
     abstract boolean sourceProvidesEntryMetadata();
 
+    /** @return Whether source conflict versions should be preserved. */
+    protected boolean preserveConflictVersions() {
+        return !mCfg.skipConflictVersion();
+    }
+
     /**
      * Submits one read task per reader worker.
      *
@@ -425,10 +430,10 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
         if (destCache == null)
             throw new IgniteException("Destination cache is not available [cache='" + entryBatch.cacheName + "'].");
 
-        boolean keepVer = !mCfg.skipConflictVersion() && (sourceProvidesEntryMetadata() || entryBatch.hasVersions);
+        boolean keepVer = preserveConflictVersions() && (sourceProvidesEntryMetadata() || entryBatch.hasVersions);
 
         if (mCfg.useDataStreamer()) {
-            if (!mCfg.skipConflictVersion() && entryBatch.hasVersions || !mCfg.skipExpireTime() && entryBatch.hasExpireTime) {
+            if (preserveConflictVersions() && entryBatch.hasVersions || !mCfg.skipExpireTime() && entryBatch.hasExpireTime) {
                 throw new IgniteException("DataStreamer cannot preserve cache entry metadata. " +
                     "Use '--skip-cdc-info' and '--skip-expire-time', or disable DataStreamer.");
             }
@@ -518,7 +523,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
 
         long now = System.currentTimeMillis();
 
-        boolean keepVer = !mCfg.skipConflictVersion() && (sourceProvidesEntryMetadata() || entryBatch.hasVersions);
+        boolean keepVer = preserveConflictVersions() && (sourceProvidesEntryMetadata() || entryBatch.hasVersions);
 
         if (keepVer) {
             boolean firstConflictWrite;
