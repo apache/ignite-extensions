@@ -20,9 +20,10 @@ package org.apache.ignite.util.migration.category.cache.configuration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
+import org.apache.ignite.IgniteException;
 import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.internal.processors.cache.CacheType;
@@ -75,7 +76,7 @@ public abstract class AbstractCacheConfigurationsTransferrer<SRC>
     public void prepare() {
         cacheCfgs = new ArrayList<>();
 
-        Set<String> dstNames = new HashSet<>();
+        Map<String, String> dstNames = new HashMap<>();
 
         for (CacheConfigurationMigrationEntity item : sourceCaches()) {
             if (item.type() != (userCache ? CacheType.USER : CacheType.DATA_STRUCTURES))
@@ -93,6 +94,15 @@ public abstract class AbstractCacheConfigurationsTransferrer<SRC>
                 info("Skipped cache [sourceName='" + item.sourceName() + "', reason='configuration transformer returned null'].");
 
                 continue;
+            }
+
+            String dstName = cacheCfg.getName();
+
+            String prevSrcName = dstNames.putIfAbsent(dstName, item.sourceName());
+
+            if (prevSrcName != null) {
+                throw new IgniteException("Multiple source caches map to the same destination cache [destinationName='" +
+                    dstName + "', sourceNames=['" + prevSrcName + "', '" + item.sourceName() + "']].");
             }
 
             cacheCfgs.add(new CacheConfigurationMigrationEntity(

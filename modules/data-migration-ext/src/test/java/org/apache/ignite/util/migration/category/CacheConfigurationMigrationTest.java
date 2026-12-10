@@ -459,12 +459,9 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
         assertEquals("retained", dest.cache("existing").get(2));
     }
 
-    /** */
+    /** Duplicate transformed names fail before creating caches or writing data, regardless of cache creation settings. */
     @Test
     public void testDuplicateTransformedCacheNames() throws Exception {
-        // Use only the thick source to speed up the test; both destination APIs still detect the duplicate name.
-        Assume.assumeTrue(srcThick);
-
         startClusters();
 
         src.createCache(new CacheConfiguration<Integer, String>("first")).put(1, "first");
@@ -474,18 +471,43 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
         cfg.getCache().setCacheConfigurationTransformer(cache -> cache.setName("duplicate"));
 
-        assertThrows(
+        Throwable err = assertThrows(
             log,
             () -> {
                 migrate(srcThick, destThick, cfg);
 
                 return null;
             },
-            CacheExistsException.class,
-            "Destination cache already exists"
+            IgniteException.class,
+            "Multiple source caches map to the same destination cache"
         );
 
-        assertNotNull(dest.cache("duplicate"));
+        assertTrue(err.getMessage().contains("first"));
+        assertTrue(err.getMessage().contains("second"));
+        assertTrue(err.getMessage().contains("duplicate"));
+        assertNull(dest.cache("duplicate"));
+
+        dest.createCache(new CacheConfiguration<Integer, String>("duplicate")).put(3, "retained");
+
+        cfg.getCache().setCreateCacheIfNotExists(true);
+
+        assertThrows(log, () -> {
+            migrate(srcThick, destThick, cfg);
+
+            return null;
+        }, IgniteException.class, "Multiple source caches map to the same destination cache");
+
+        cfg.getCache().setNoCacheCreate(true);
+
+        assertThrows(log, () -> {
+            migrate(srcThick, destThick, cfg);
+
+            return null;
+        }, IgniteException.class, "Multiple source caches map to the same destination cache");
+
+        assertEquals("retained", dest.cache("duplicate").get(3));
+        assertNull(dest.cache("duplicate").get(1));
+        assertNull(dest.cache("duplicate").get(2));
     }
 
     /** */
