@@ -388,7 +388,7 @@ public abstract class AbstractCacheDataTransferrer<SRC> extends AbstractCategory
     }
 
     /** Gets or creates the streamer for a destination cache. */
-    private synchronized IgniteDataStreamer<Object, Object> streamer(IgniteEx ig, String name) {
+    protected synchronized IgniteDataStreamer<Object, Object> streamer(IgniteEx ig, String name) {
         if (streamersClosed)
             throw new IgniteException("Migration streamers are already closed.");
 

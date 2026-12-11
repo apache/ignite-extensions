@@ -20,6 +20,7 @@ package org.apache.ignite.util.migration.category.cache.data;
 import java.util.Objects;
 import java.util.function.Consumer;
 import org.apache.ignite.IgniteDataStreamer;
+import org.apache.ignite.IgniteException;
 
 /** Cache data migration configuration. */
 public class CacheDataMigrationConfiguration {
@@ -84,8 +85,12 @@ public class CacheDataMigrationConfiguration {
         streamerCfg = cfg.streamerCfg;
     }
 
-    /** Validates settings before a migration starts. */
-    public void validate() {
+    /**
+     * Validates migration settings and, when known, source expiry capabilities.
+     *
+     * @param sourceProvidesExpiry Whether the source exposes entry expiry.
+     */
+    public void validate(boolean sourceProvidesExpiry) {
         positive(batchSize, "batch-size");
         positive(readThreads, "read-threads");
         positive(writeThreads, "write-threads");
@@ -93,6 +98,11 @@ public class CacheDataMigrationConfiguration {
 
         if (readLimit < 0 || writeLimit < 0)
             throw new IllegalArgumentException("Read and write rate limits must be non-negative.");
+
+        if (sourceProvidesExpiry && useDataStreamer && !skipExpireTime) {
+            throw new IgniteException("DataStreamer cannot preserve source expiration times. " +
+                "Use '--skip-expire-time' or disable DataStreamer.");
+        }
     }
 
     /** @return Maximum entries per batch. */

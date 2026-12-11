@@ -136,8 +136,12 @@ public class ThinClientIgniteMigrationEndpoint implements IgniteMigrationConsume
         if (exists && !cache.createCacheIfNotExists())
             throw new CacheExistsException("Destination cache already exists [cache='" + name + "'].");
 
-        if (exists)
+        if (exists) {
+            if (cfg.getLogger() != null && cfg.getLogger().isInfoEnabled())
+                cfg.getLogger().info("Using existing destination cache; its configuration is unchanged [cache='" + name + "'].");
+
             return;
+        }
 
         if (cache.configuration().getAffinity() != null && !(cache.configuration().getAffinity() instanceof RendezvousAffinityFunction)) {
             cfg.getLogger().warning("Thin destination cannot represent the cache's custom affinity, " +

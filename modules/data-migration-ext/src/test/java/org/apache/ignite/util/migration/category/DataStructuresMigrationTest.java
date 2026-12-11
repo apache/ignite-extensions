@@ -38,6 +38,7 @@ import org.apache.ignite.plugin.AbstractCachePluginProvider;
 import org.apache.ignite.plugin.AbstractTestPluginProvider;
 import org.apache.ignite.plugin.CachePluginContext;
 import org.apache.ignite.plugin.CachePluginProvider;
+import org.apache.ignite.testframework.GridTestUtils;
 import org.apache.ignite.util.migration.AbstractMigrationTest;
 import org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration;
 import org.junit.Test;
@@ -142,7 +143,15 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
         src.atomicLong("counter", 42, true);
         dest.atomicLong("counter", 99, true);
 
+        src.createCache(new CacheConfiguration<Integer, String>("user-cache")).put(1, "source");
+        dest.createCache(new CacheConfiguration<Integer, String>("user-cache")).put(1, "destination");
+
         IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+
+        cfg.getCache().setCreateCacheIfNotExists(true);
+
+        // Conflict versions are unrelated to the data-structure validation.
+        cfg.getCacheData().setSkipConflictVersion(true);
 
         assertThrows(log, () -> {
             migrate(true, true, cfg);
@@ -151,12 +160,14 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
         }, IgniteException.class, "Destination data structure already exists");
 
         assertEquals(99, dest.atomicLong("counter", 0, false).get());
+        assertEquals("destination", dest.cache("user-cache").get(1));
 
         cfg.setOverwriteDataStructures(true);
 
         migrate(true, true, cfg);
 
         assertEquals(42, dest.atomicLong("counter", 0, false).get());
+        assertEquals("source", dest.cache("user-cache").get(1));
     }
 
     /** Existing queues must not be silently overwritten. */
@@ -234,11 +245,16 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
             cfg.getCacheData().setUseDataStreamer(true);
             cfg.getCacheData().setSkipExpireTime(true);
 
-            assertThrows(log, () -> {
-                migrate(true, true, cfg);
+            GridTestUtils.assertThrows(
+                log,
+                () -> {
+                    migrate(true, true, cfg);
 
-                return null;
-            }, IgniteException.class, "Migration worker failed");
+                    return null;
+                },
+                IgniteException.class,
+                "Overwriting data structures with DataStreamer requires"
+            );
 
             assertTrue(dest.<String>set("shared", null).contains("destination"));
 

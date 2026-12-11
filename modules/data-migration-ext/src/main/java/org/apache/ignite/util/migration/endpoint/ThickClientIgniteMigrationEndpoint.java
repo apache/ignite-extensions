@@ -147,8 +147,12 @@ public class ThickClientIgniteMigrationEndpoint implements IgniteMigrationConsum
 
             // dynamicStartCache only registers a client reference for an existing cache and does not
             // start it. The data transfer phase requires a running cache.
-            if (!created)
+            if (!created) {
+                if (ig.log().isInfoEnabled())
+                    ig.log().info("Using existing destination cache; its configuration is unchanged [cache='" + name + "'].");
+
                 ig.context().cache().getOrStartCache(name);
+            }
         }
         catch (IgniteCheckedException e) {
             throw new IgniteException("Failed to prepare destination cache [cache='" + name + "'].", e);

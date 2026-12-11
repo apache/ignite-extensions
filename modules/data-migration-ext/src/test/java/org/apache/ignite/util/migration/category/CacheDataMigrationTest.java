@@ -61,6 +61,7 @@ import org.apache.ignite.internal.util.typedef.T2;
 import org.apache.ignite.lang.IgniteCallable;
 import org.apache.ignite.plugin.AbstractTestPluginProvider;
 import org.apache.ignite.plugin.PluginContext;
+import org.apache.ignite.testframework.GridTestUtils;
 import org.apache.ignite.util.migration.AbstractMigrationTest;
 import org.apache.ignite.util.migration.IgniteMigrationCategory;
 import org.apache.ignite.util.migration.IgniteMigrationConsumer;
@@ -611,6 +612,8 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
 
         mCfg.getCacheData().setUseDataStreamer(true);
+        // Thick sources expose expiry, which DataStreamer cannot preserve; thin sources do not expose it.
+        mCfg.getCacheData().setSkipExpireTime(srcThick);
 
         if (srcThick)
             mCfg.getCacheData().setSkipConflictVersion(true);
@@ -629,6 +632,8 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
             IgniteToIgniteMigrationConfiguration rejectCfg = new IgniteToIgniteMigrationConfiguration();
 
             rejectCfg.getCacheData().setUseDataStreamer(true);
+            // Skip expiry so this scenario reaches the conflict-version validation.
+            rejectCfg.getCacheData().setSkipExpireTime(true);
             rejectCfg.getCache().setCacheGroupNames(List.of("metadata"));
 
             Throwable err = assertThrows(
@@ -678,6 +683,8 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
 
         cfg.getCache().setCreateCacheIfNotExists(true);
         cfg.getCacheData().setUseDataStreamer(true);
+        // DataStreamer cannot preserve expiry; thick sources require it to be explicitly skipped.
+        cfg.getCacheData().setSkipExpireTime(true);
         cfg.getCacheData().setSkipConflictVersion(true);
         cfg.getCacheData().setDataStreamerConfiguration(streamer -> streamer.allowOverwrite(true));
 
@@ -751,10 +758,43 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
 
         cfg.getCache().setCreateCacheIfNotExists(true);
         cfg.getCacheData().setUseDataStreamer(true);
+        // Test empty-cache conflict-version handling independently of the expiry validation.
+        cfg.getCacheData().setSkipExpireTime(true);
 
         migrate(true, true, cfg);
 
         assertEquals(0, dest.cache("empty-versions").size());
+    }
+
+    /** DataStreamer rejects expiry preservation before creating caches or writing entries. */
+    @Test
+    public void testDataStreamerExpiryValidation() throws Exception {
+        // DataStreamer requires a thick destination; only a thick source exposes expiry. Storage mode does not affect validation.
+        assumeTrue(srcInMem && destInMem && srcThick && destThick);
+
+        startClusters();
+
+        src.createCache(new CacheConfiguration<Integer, String>("expiry-validation"))
+            .withExpiryPolicy(CreatedExpiryPolicy.factoryOf(new Duration(TimeUnit.MINUTES, 5)).create())
+            .put(1, "value");
+
+        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+
+        cfg.getCacheData().setUseDataStreamer(true);
+        cfg.getCacheData().setSkipConflictVersion(true);
+
+        GridTestUtils.assertThrows(
+            log,
+            () -> {
+                migrate(true, true, cfg);
+
+                return null;
+            },
+            IgniteException.class,
+            "DataStreamer cannot preserve source expiration times"
+        );
+
+        assertNull(dest.cache("expiry-validation"));
     }
 
     /** */

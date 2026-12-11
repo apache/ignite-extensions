@@ -63,7 +63,8 @@ public class IgniteToIgniteMigrationConfiguration {
     public void validate() {
         cache.validate();
 
-        cacheData.validate();
+        // The source type is not known until the connection is opened.
+        cacheData.validate(false);
     }
 
     /** @return Whether explicit binary schema registration is disabled. */

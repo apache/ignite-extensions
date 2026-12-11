@@ -21,7 +21,9 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.apache.ignite.IgniteCheckedException;
+import org.apache.ignite.IgniteDataStreamer;
 import org.apache.ignite.IgniteException;
 import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.cache.query.QueryCursor;
@@ -56,6 +58,12 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
     /** Whether existing data structures may be overwritten. */
     private final boolean overwrite;
 
+    /** Source backing caches selected during preparation. */
+    private List<CacheConfigurationMigrationEntity> caches;
+
+    /** Existing destination collections to clear when transfer starts. */
+    private List<Collection<?>> toClear;
+
     /**
      * @param src Connected source.
      * @param log Logger.
@@ -86,14 +94,16 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
         this.overwrite = overwrite;
     }
 
-    /** Transfers backing-cache entries using the source cache names. */
-    @Override protected void doTransfer(IgniteMigrationConsumer<?> dest) {
-        List<CacheConfigurationMigrationEntity> caches = CacheConfigurationsTransferrer.sourceCaches(origin, CacheType.DATA_STRUCTURES);
-
-        IgniteEx dst = (IgniteEx)dest.origin();
+    /**
+     * Validates destination structures before transferring user cache data.
+     *
+     * @param dst Destination node.
+     */
+    public void prepare(IgniteEx dst) {
+        List<CacheConfigurationMigrationEntity> srcCaches = CacheConfigurationsTransferrer.sourceCaches(origin, CacheType.DATA_STRUCTURES);
 
         if (noCacheCreate) {
-            for (CacheConfigurationMigrationEntity cache : caches) {
+            for (CacheConfigurationMigrationEntity cache : srcCaches) {
                 if (dst.context().cache().cacheDescriptor(cache.sourceName()) == null) {
                     throw new IgniteException("Destination data-structure cache does not exist and cache creation is disabled " +
                         "[cache='" + cache.sourceName() + "'].");
@@ -101,7 +111,18 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
             }
         }
 
-        List<Collection<?>> toClear = DataTransferrer.prepareExistingStructures(origin, dst, caches, overwrite);
+        List<Collection<?>> collections = DataTransferrer.prepareExistingStructures(origin, dst, srcCaches, overwrite, log);
+
+        caches = srcCaches;
+        toClear = collections;
+    }
+
+    /** Transfers backing-cache entries using the source cache names. */
+    @Override protected void doTransfer(IgniteMigrationConsumer<?> dest) {
+        IgniteEx dst = (IgniteEx)dest.origin();
+
+        if (caches == null)
+            prepare(dst);
 
         for (CacheConfigurationMigrationEntity cache : caches) {
             if (noCacheCreate)
@@ -118,9 +139,6 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
             dest.accept(IgniteMigrationCategory.CACHE_CONFIGURATION, entity);
         }
 
-        if (!mCfg.useDataStreamer())
-            toClear.forEach(Collection::clear);
-
         CacheDataMigrationConfiguration dataCfg = mCfg;
 
         if (mCfg.useDataStreamer() && overwrite) {
@@ -133,13 +151,58 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
                     throw new IgniteException("Overwriting data structures with DataStreamer requires '--allow-overwrite' " +
                         "or an overwrite-capable receiver.");
                 }
-
-                toClear.forEach(Collection::clear);
-                toClear.clear();
             });
         }
 
-        new DataTransferrer(origin, log, dataCfg, caches).transfer(dest);
+        Map<String, IgniteDataStreamer<Object, Object>> streamers = new HashMap<>();
+
+        boolean success = false;
+
+        try {
+            if (mCfg.useDataStreamer() && !toClear.isEmpty()) {
+                for (CacheConfigurationMigrationEntity cache : caches) {
+                    String name = cache.configuration().getName();
+
+                    IgniteDataStreamer<Object, Object> streamer = dst.dataStreamer(name);
+
+                    streamers.put(name, streamer);
+
+                    streamer.skipStore(true);
+
+                    dataCfg.dataStreamerConfiguration().accept(streamer);
+                }
+            }
+
+            if (!toClear.isEmpty())
+                log.warning("Clearing existing destination collections before transferring data structures " +
+                    "[count=" + toClear.size() + "].");
+
+            toClear.forEach(Collection::clear);
+
+            new DataTransferrer(origin, log, dataCfg, caches, streamers).transfer(dest);
+
+            success = true;
+        }
+        finally {
+            IgniteException closeErr = null;
+
+            for (IgniteDataStreamer<Object, Object> streamer : streamers.values()) {
+                try {
+                    streamer.close(!success);
+                }
+                catch (Exception e) {
+                    if (!success)
+                        log.warning("Failed to cancel DataStreamer after migration failure.", e);
+                    else if (closeErr == null)
+                        closeErr = new IgniteException("Failed to flush DataStreamer migration buffers.", e);
+                    else
+                        closeErr.addSuppressed(e);
+                }
+            }
+
+            if (closeErr != null)
+                throw closeErr;
+        }
     }
 
     /** Fails when a named data structure is already present on the destination. */
@@ -190,6 +253,9 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
 
     /** Transfers entries using the shared cache-data reader and writer pipeline. */
     private static final class DataTransferrer extends CacheDataTransferrer {
+        /** Streamers configured before clearing destination collections. */
+        private final Map<String, IgniteDataStreamer<Object, Object>> streamers;
+
         /**
          * @param src Connected thick source.
          * @param log Logger.
@@ -200,9 +266,20 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
             IgniteEx src,
             IgniteLogger log,
             CacheDataMigrationConfiguration cfg,
-            List<CacheConfigurationMigrationEntity> caches
+            List<CacheConfigurationMigrationEntity> caches,
+            Map<String, IgniteDataStreamer<Object, Object>> streamers
         ) {
             super(src, log, cfg, caches, CacheType.DATA_STRUCTURES);
+
+            this.streamers = streamers;
+        }
+
+        /** {@inheritDoc} */
+        @Override protected synchronized IgniteDataStreamer<Object, Object> streamer(IgniteEx dest, String name) {
+            if (streamers.isEmpty())
+                return super.streamer(dest, name);
+
+            return streamers.get(name);
         }
 
         /** Checks named entries and collects existing collections to clear before transfer. */
@@ -210,7 +287,8 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
             IgniteEx src,
             IgniteEx dst,
             List<CacheConfigurationMigrationEntity> caches,
-            boolean overwrite
+            boolean overwrite,
+            IgniteLogger log
         ) {
             List<Collection<?>> toClear = new ArrayList<>();
 
@@ -231,9 +309,21 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
                                 if (entry == null)
                                     continue;
 
+                                Object key = entry.key();
+
+                                // Only named structures and collection headers need destination checks; skip collection items.
+                                if (!(key instanceof GridCacheInternalKey || key instanceof GridCacheQueueHeaderKey ||
+                                    key instanceof GridCacheSetHeaderKey))
+                                    continue;
+
                                 if (!overwrite)
                                     validateExistingStructure(dstCache, entry);
-                                else if (dstCache.containsKey(entry.key())) {
+                                else if (dstCache.containsKey(key)) {
+                                    if (log.isInfoEnabled()) {
+                                        log.info("Existing destination data structure selected for overwrite [cache='" + name +
+                                            "', key=" + key + "].");
+                                    }
+
                                     if (entry.key() instanceof GridCacheInternalKey &&
                                         entry.value() instanceof AtomicDataStructureValue srcVal) {
                                         Object dstVal = dstCache.get(entry.key());
@@ -247,10 +337,10 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
 
                                     String grp = dstCache.context().group().name();
 
-                                    if (entry.key() instanceof GridCacheSetHeaderKey key)
-                                        toClear.add(dst.context().dataStructures().set(key.name(), grp, null));
-                                    else if (entry.key() instanceof GridCacheQueueHeaderKey key)
-                                        toClear.add(dst.context().dataStructures().queue(key.queueName(), grp, 0, null));
+                                    if (key instanceof GridCacheSetHeaderKey setKey)
+                                        toClear.add(dst.context().dataStructures().set(setKey.name(), grp, null));
+                                    else if (key instanceof GridCacheQueueHeaderKey queueKey)
+                                        toClear.add(dst.context().dataStructures().queue(queueKey.queueName(), grp, 0, null));
                                 }
                             }
                         }

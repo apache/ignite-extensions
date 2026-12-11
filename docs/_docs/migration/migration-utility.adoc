@@ -176,7 +176,8 @@ before transferring non-empty caches. Synchronize server clocks when preserving 
 A thin source cannot read entry conflict versions or expiration times.
 
 DataStreamer cannot preserve these attributes or write through the cache store. With a thick source, use
-`--skip-cdc-info` and `--skip-expire-time` or the corresponding XML settings.
+`--skip-cdc-info` and `--skip-expire-time` or the corresponding XML settings. The expiry setting is checked before
+migration, even if the source caches have no expiring entries.
 
 [[thin-client-limitations]]
 == Thin-client limitations
@@ -195,8 +196,8 @@ warning. Other validation errors and existing destination views cause migration 
 Other metastorage entries require explicit selection in the migration XML. Use `metastorage.includedKeys` or
 `metastorage.includedPrefixes`; keys and prefixes are case-sensitive. Selected entries overwrite destination values.
 
-The `*` key selects all entries, including internal cluster settings and identity. Use `metastorage.filters` to exclude
-entries, including views. Filters also apply when `*` is selected.
+The `*` key selects entries including internal cluster settings. Some cluster-specific properties are not portable and
+may be skipped. Use `metastorage.filters` to exclude entries, including views; filters also apply to `*`.
 
 == Data structures
 

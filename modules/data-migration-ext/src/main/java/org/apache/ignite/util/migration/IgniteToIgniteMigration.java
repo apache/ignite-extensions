@@ -68,6 +68,23 @@ public class IgniteToIgniteMigration {
 
         mCfg.validate();
 
+        if (log.isInfoEnabled()) {
+            if (mCfg.noBinaryMetadataCreate())
+                log.info("Binary metadata transfer is disabled.");
+
+            if (mCfg.noMappingsCreate())
+                log.info("Type mapping transfer is disabled.");
+
+            if (mCfg.getCacheData().skipExpireTime())
+                log.info("Source entry expiration times will not be transferred.");
+
+            if (mCfg.getCacheData().skipConflictVersion())
+                log.info("Source entry conflict versions will not be transferred.");
+
+            if (!mCfg.moveDataStructures())
+                log.info("Data structure transfer is disabled.");
+        }
+
         try (from; to) {
             from.connect();
             to.connect();
@@ -77,6 +94,8 @@ public class IgniteToIgniteMigration {
 
             if (!(src instanceof IgniteEx || src instanceof IgniteClient))
                 throw new IgniteException("Migration source has to be an Ignite thick or thin client.");
+
+            mCfg.getCacheData().validate(src instanceof IgniteEx);
 
             // The migration DataStreamer path also uses IgniteEx cache context for binary and data-structure values.
             if (mCfg.getCacheData().useDataStreamer() && !(dest instanceof IgniteEx))
@@ -139,16 +158,23 @@ public class IgniteToIgniteMigration {
                 validateConflictResolvers(dest, nonEmptyCaches);
         }
 
-        if (supports(to, IgniteMigrationCategory.METASTORAGE_ENTRY, log)) {
-            // A custom destination can receive metastorage entries through its category handler.
-            boolean hasSqlSchemas = false;
+        DataStructuresTransferrer structuresTransferrer = null;
 
-            if (to.origin() instanceof IgniteEx dest) {
-                hasSqlSchemas = dest.context().cache().cacheDescriptors().values().stream()
-                    .anyMatch(org.apache.ignite.internal.processors.cache.DynamicCacheDescriptor::sql);
+        if (mCfg.moveDataStructures() && to.origin() instanceof IgniteEx dest && cacheEntrySupported) {
+            if (cacheCfgSupported) {
+                structuresTransferrer = new DataStructuresTransferrer(src, log, mCfg.getCacheData(), mCfg.getCache().noCacheCreate(),
+                    mCfg.overwriteDataStructures());
+
+                structuresTransferrer.prepare(dest);
             }
+            else
+                log.warning("Data structures are not transferred because the destination does not support cache configurations.");
+        }
+        else if (mCfg.moveDataStructures() && !(to.origin() instanceof IgniteEx))
+            log.warning("Data structures are not transferred because the destination is not a thick client node.");
 
-            new MetastorageTransferrer(src, hasSqlSchemas, log, mCfg.getMetastorage()).transfer(to);
+        if (supports(to, IgniteMigrationCategory.METASTORAGE_ENTRY, log)) {
+            new MetastorageTransferrer(src, log, mCfg.getMetastorage()).transfer(to);
 
             new SqlViewsTransferrer(src, log, mCfg.getMetastorage()).transfer(to);
         }
@@ -156,13 +182,8 @@ public class IgniteToIgniteMigration {
         if (cacheEntrySupported)
             new CacheDataTransferrer(src, log, mCfg.getCacheData(), preparedCaches).transfer(to);
 
-        if (mCfg.moveDataStructures() && to.origin() instanceof Ignite && cacheEntrySupported) {
-            if (cacheCfgSupported)
-                new DataStructuresTransferrer(src, log, mCfg.getCacheData(), mCfg.getCache().noCacheCreate(),
-                    mCfg.overwriteDataStructures()).transfer(to);
-            else
-                log.warning("Data structures are not transferred because the destination does not support cache configurations.");
-        }
+        if (structuresTransferrer != null)
+            structuresTransferrer.transfer(to);
     }
 
     /** Validates locally available destination cache conflict resolvers before cache data is transferred. */

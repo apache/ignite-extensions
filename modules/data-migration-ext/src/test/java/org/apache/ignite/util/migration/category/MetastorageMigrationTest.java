@@ -40,6 +40,12 @@ public class MetastorageMigrationTest extends AbstractMigrationTest {
     /** Default distributed configuration persisted in metastorage. */
     private static final String BASELINE_AUTO_ADJUST_ENABLED_KEY = "distrConf-baselineAutoAdjustEnabled";
 
+    /** Cluster identity and tag key. */
+    private static final String CLUSTER_ID_TAG_KEY = "ignite.internal.cluster.id.tag";
+
+    /** Graceful shutdown key. */
+    private static final String GRACEFUL_SHUTDOWN_KEY = "ignite.internal.graceful.shutdown";
+
     /** */
     @Test
     public void testMetastorage() throws Exception {
@@ -57,7 +63,7 @@ public class MetastorageMigrationTest extends AbstractMigrationTest {
         sql(src, "INSERT INTO DMS_MIGRATION_TEST VALUES (1, 'value')");
         sql(src, "CREATE VIEW DMS_MIGRATION_VIEW AS SELECT ID, VAL FROM DMS_MIGRATION_TEST");
 
-        ClusterIdAndTag srcIdentity = src.context().distributedMetastorage().read("ignite.internal.cluster.id.tag");
+        ClusterIdAndTag srcIdentity = src.context().distributedMetastorage().read(CLUSTER_ID_TAG_KEY);
 
         Boolean srcBaselineAutoAdjustEnabled = src.context().distributedMetastorage().read(BASELINE_AUTO_ADJUST_ENABLED_KEY);
 
@@ -76,7 +82,7 @@ public class MetastorageMigrationTest extends AbstractMigrationTest {
 
         assertFalse(src.cluster().id().equals(dest.cluster().id()));
 
-        ClusterIdAndTag destIdentity = dest.context().distributedMetastorage().read("ignite.internal.cluster.id.tag");
+        ClusterIdAndTag destIdentity = dest.context().distributedMetastorage().read(CLUSTER_ID_TAG_KEY);
 
         assertEquals(dest.cluster().id(), destIdentity.id());
         assertFalse(srcIdentity.id().equals(destIdentity.id()));
@@ -95,7 +101,7 @@ public class MetastorageMigrationTest extends AbstractMigrationTest {
 
         IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
 
-        cfg.getMetastorage().setIncludedKeys(List.of("migration.keep", "secret.password", "ignite.internal.cluster.id.tag"));
+        cfg.getMetastorage().setIncludedKeys(List.of("migration.keep", "secret.password", CLUSTER_ID_TAG_KEY));
         cfg.getMetastorage().setIncludedPrefixes(List.of("Config.", "migration.prefix."));
 
         dest.context().distributedMetastorage().write("migration.keep", "old");
@@ -113,10 +119,10 @@ public class MetastorageMigrationTest extends AbstractMigrationTest {
         assertNull(dest.context().distributedMetastorage().read("secret.password"));
         assertNull(dest.context().distributedMetastorage().read("Config.SkipMe"));
         assertEquals(dest.cluster().id(), ((ClusterIdAndTag)dest.context().distributedMetastorage()
-            .read("ignite.internal.cluster.id.tag")).id());
+            .read(CLUSTER_ID_TAG_KEY)).id());
     }
 
-    /** Wildcard selects every source key, including internal keys and views, subject to explicit exclusions. */
+    /** Wildcard selects portable source keys and views, subject to explicit exclusions. */
     @Test
     public void testMetastorageWildcard() throws Exception {
         startClusters();
@@ -131,7 +137,7 @@ public class MetastorageMigrationTest extends AbstractMigrationTest {
 
         src.context().distributedMetastorage().iterate("", (key, val) -> srcKeys.add(key));
 
-        assertTrue(srcKeys.contains("ignite.internal.cluster.id.tag"));
+        assertTrue(srcKeys.contains(CLUSTER_ID_TAG_KEY));
         assertTrue(srcKeys.stream().anyMatch(key -> key.startsWith("ignite.internal.sql.view.")));
 
         MetastorageMigrationConfiguration cfg = new MetastorageMigrationConfiguration();
@@ -158,8 +164,11 @@ public class MetastorageMigrationTest extends AbstractMigrationTest {
             }
         };
 
-        new MetastorageTransferrer(src, false, log, cfg).transfer(consumer);
+        new MetastorageTransferrer(src, log, cfg).transfer(consumer);
         new SqlViewsTransferrer(src, log, cfg).transfer(consumer);
+
+        srcKeys.remove(CLUSTER_ID_TAG_KEY);
+        srcKeys.remove(GRACEFUL_SHUTDOWN_KEY);
 
         assertEquals(srcKeys, transferred);
 
@@ -167,7 +176,7 @@ public class MetastorageMigrationTest extends AbstractMigrationTest {
 
         transferred.clear();
 
-        new MetastorageTransferrer(src, false, log, cfg).transfer(consumer);
+        new MetastorageTransferrer(src, log, cfg).transfer(consumer);
         new SqlViewsTransferrer(src, log, cfg).transfer(consumer);
 
         srcKeys.remove("migration.first");

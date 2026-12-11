@@ -134,7 +134,7 @@ public abstract class AbstractCacheConfigurationsTransferrer<SRC>
         dest.acceptAll(IgniteMigrationCategory.CACHE_CONFIGURATION, cacheCfgs);
 
         for (CacheConfigurationMigrationEntity cCfg : cacheCfgs) {
-            info("Transferred cache configuration [sourceName='" + cCfg.sourceName() + "', destinationName='" +
+            info("Processed cache configuration [sourceName='" + cCfg.sourceName() + "', destinationName='" +
                 cCfg.configuration().getName() + "', configuration=" + cCfg.configuration() + "].");
         }
     }

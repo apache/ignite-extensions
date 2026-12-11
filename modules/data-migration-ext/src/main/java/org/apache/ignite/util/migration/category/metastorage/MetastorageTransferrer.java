@@ -44,24 +44,18 @@ public class MetastorageTransferrer extends AbstractCategoryTransferrer<IgniteEx
     /** */
     private final MetastorageMigrationConfiguration mCfg;
 
-    /** */
-    private final boolean hasSqlSchemas;
-
     /**
      * @param from Migration source.
-     * @param hasSqlSchemas Whether the destination has an SQL schema.
      * @param log Logger.
      * @param mCfg Metastorage transfer settings.
      */
     public MetastorageTransferrer(
         IgniteEx from,
-        boolean hasSqlSchemas,
         IgniteLogger log,
         MetastorageMigrationConfiguration mCfg
     ) {
         super(from, IgniteMigrationCategory.METASTORAGE_ENTRY, Map.Entry.class, log);
 
-        this.hasSqlSchemas = hasSqlSchemas;
         this.mCfg = mCfg;
     }
 
@@ -73,7 +67,7 @@ public class MetastorageTransferrer extends AbstractCategoryTransferrer<IgniteEx
 
         if (!mCfg.includedKeys().isEmpty() || !mCfg.includedPrefixes().isEmpty()) {
             log.warning(allKeys
-                ? "All metastorage entries are selected, including cluster identity and internal settings; " +
+                ? "All portable metastorage entries are selected, including internal settings; " +
                     "destination values can be overwritten."
                 : "Explicitly selected metastorage entries can overwrite destination values.");
         }
@@ -85,7 +79,7 @@ public class MetastorageTransferrer extends AbstractCategoryTransferrer<IgniteEx
                 boolean selected = !isView && (allKeys || mCfg.includedKeys().contains(key) ||
                     mCfg.includedPrefixes().stream().anyMatch(key::startsWith));
 
-                if (!selected || !allKeys && !portable(key, hasSqlSchemas) || filters.stream().anyMatch(filter -> filter.test(key))) {
+                if (!selected || !portable(key) || filters.stream().anyMatch(filter -> filter.test(key))) {
                     info("Skipped distributed metastorage entry [key='" + key + "', reason='filtered out'].");
 
                     return;
@@ -105,10 +99,9 @@ public class MetastorageTransferrer extends AbstractCategoryTransferrer<IgniteEx
     }
 
     /** @return Whether the key can be copied by the portability filter. */
-    private static boolean portable(String key, boolean hasSqlSchemas) {
+    private static boolean portable(String key) {
         String normalized = key.toLowerCase(Locale.ROOT);
 
-        return !CLUSTER_ID_TAG_KEY.equals(normalized) && !GRACEFUL_SHUTDOWN_KEY.equals(normalized) &&
-            (hasSqlSchemas || !normalized.startsWith(VIEW_PREFIX));
+        return !CLUSTER_ID_TAG_KEY.equals(normalized) && !GRACEFUL_SHUTDOWN_KEY.equals(normalized);
     }
 }
