@@ -173,17 +173,25 @@ public class IgniteToIgniteMigration {
         else if (mCfg.moveDataStructures() && !(to.origin() instanceof IgniteEx))
             log.warning("Data structures are not transferred because the destination is not a thick client node.");
 
-        if (supports(to, IgniteMigrationCategory.METASTORAGE_ENTRY, log)) {
-            new MetastorageTransferrer(src, log, mCfg.getMetastorage()).transfer(to);
+        boolean metastorageSupported = supports(to, IgniteMigrationCategory.METASTORAGE_ENTRY, log);
 
-            new SqlViewsTransferrer(src, log, mCfg.getMetastorage()).transfer(to);
-        }
+        if (metastorageSupported)
+            new MetastorageTransferrer(src, log, mCfg.getMetastorage()).transfer(to);
 
         if (cacheEntrySupported)
             new CacheDataTransferrer(src, log, mCfg.getCacheData(), preparedCaches).transfer(to);
 
         if (structuresTransferrer != null)
             structuresTransferrer.transfer(to);
+
+        if (metastorageSupported) {
+            try {
+                new SqlViewsTransferrer(src, log, mCfg.getMetastorage()).transfer(to);
+            }
+            catch (RuntimeException e) {
+                log.warning("SQL views could not be transferred; cache data migration has completed.", e);
+            }
+        }
     }
 
     /** Validates locally available destination cache conflict resolvers before cache data is transferred. */

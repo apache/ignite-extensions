@@ -195,8 +195,17 @@ process. It does not transfer distributed metastorage, SQL views, or data struct
 
 == SQL views and distributed metastorage
 
-Thick-to-thick migration transfers SQL views after creating caches. Views with missing dependencies are skipped with a
-warning. Other validation errors and different existing destination views cause migration to fail. Identical existing views are skipped.
+Thick-to-thick migration transfers SQL views after cache data and data structures. A view can depend on tables backed
+by caches and on other views. For example, `--cache-group-names` can exclude a cache containing a required table. A
+required view can also be excluded by `metastorage.filters`.
+
+Before creating a view, the utility checks its query on the destination. A view may not be created if a required table,
+column or view is missing, its schema or query is incompatible with the destination, or the operation is not permitted.
+Views depending on other views are retried after those views are created.
+
+If a view cannot be checked or created, the utility logs a warning and continues. Existing destination views are not
+replaced: an identical view is skipped, and a different view with the same name is kept with a warning. Check the logs
+for skipped views and create them manually after resolving the reported problems if needed.
 
 Other metastorage entries require explicit selection in the migration XML. Use `metastorage.includedKeys` or
 `metastorage.includedPrefixes`; keys and prefixes are case-sensitive. Selected entries overwrite destination values.

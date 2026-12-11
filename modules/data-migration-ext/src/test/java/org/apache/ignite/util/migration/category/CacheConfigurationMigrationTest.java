@@ -701,6 +701,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
         sql(src, "CREATE TABLE INCLUDED (ID INT PRIMARY KEY, VAL VARCHAR) WITH \"CACHE_GROUP=selected\"");
         sql(src, "CREATE TABLE EXCLUDED (ID INT PRIMARY KEY, VAL VARCHAR) WITH \"CACHE_GROUP=excluded\"");
         sql(src, "CREATE VIEW EXCLUDED_VIEW AS SELECT ID FROM EXCLUDED");
+        sql(src, "CREATE VIEW INCLUDED_VIEW AS SELECT ID, VAL FROM INCLUDED");
         sql(src, "INSERT INTO INCLUDED VALUES (1, 'value')");
 
         IgniteToIgniteMigrationConfiguration ps = new IgniteToIgniteMigrationConfiguration();
@@ -713,7 +714,35 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
         dest.context().distributedMetastorage().iterate("ignite.internal.sql.view.", (key, val) -> views.incrementAndGet());
 
-        assertEquals(0, views.get());
+        assertEquals(1, views.get());
+        assertEquals(List.of(List.of(1, "value")), sql(dest, "SELECT ID, VAL FROM INCLUDED_VIEW"));
+    }
+
+    /** A missing Calcite view dependency does not prevent migration of cache data and other views. */
+    @Test
+    public void testCalciteMissingViewDependency() throws Exception {
+        // The optional profile supplies Calcite; SQL views require thick endpoints.
+        Assume.assumeTrue(Boolean.getBoolean("migration.calcite.tests") && srcThick && destThick);
+
+        startClusters();
+
+        assertTrue(src.context().query().queryEngineConfigured("calcite"));
+        assertTrue(dest.context().query().queryEngineConfigured("calcite"));
+
+        sql(src, "CREATE TABLE INCLUDED (ID INT PRIMARY KEY, VAL VARCHAR) WITH \"CACHE_GROUP=selected\"");
+        sql(src, "CREATE TABLE EXCLUDED (ID INT PRIMARY KEY, VAL VARCHAR) WITH \"CACHE_GROUP=excluded\"");
+        sql(src, "INSERT INTO INCLUDED VALUES (1, 'value')");
+        sql(src, "CREATE VIEW INCLUDED_VIEW AS SELECT ID, VAL FROM INCLUDED");
+        sql(src, "CREATE VIEW EXCLUDED_VIEW AS SELECT ID FROM EXCLUDED");
+
+        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+
+        cfg.getCache().setCacheGroupNames(List.of("selected"));
+
+        migrate(true, true, cfg);
+
+        assertEquals(List.of(List.of(1, "value")), sql(dest, "SELECT ID, VAL FROM INCLUDED_VIEW"));
+        assertNull(dest.context().distributedMetastorage().read("ignite.internal.sql.view.PUBLIC.EXCLUDED_VIEW"));
     }
 
     /** */
@@ -806,23 +835,16 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
         startClusters();
 
         sql(src, "CREATE TABLE SOURCE_TABLE (ID INT PRIMARY KEY, VAL INT)");
+        sql(src, "INSERT INTO SOURCE_TABLE VALUES (1, 7)");
         sql(src, "CREATE VIEW EXISTING_VIEW AS SELECT ID FROM SOURCE_TABLE");
         sql(dest, "CREATE TABLE DEST_TABLE (ID INT PRIMARY KEY, VAL INT)");
         sql(dest, "INSERT INTO DEST_TABLE VALUES (42, 1)");
         sql(dest, "CREATE VIEW EXISTING_VIEW AS SELECT ID FROM DEST_TABLE");
 
-        assertThrows(
-            log,
-            () -> {
-                migrate(true, true, new IgniteToIgniteMigrationConfiguration());
-
-                return null;
-            },
-            IgniteException.class,
-            "Destination SQL view already exists"
-        );
+        migrate(true, true, new IgniteToIgniteMigrationConfiguration());
 
         assertEquals(List.of(List.of(42)), sql(dest, "SELECT * FROM EXISTING_VIEW"));
+        assertEquals(List.of(List.of(1, 7)), sql(dest, "SELECT ID, VAL FROM SOURCE_TABLE"));
 
         MetastorageMigrationConfiguration metaCfg = new MetastorageMigrationConfiguration();
 
@@ -846,11 +868,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
             }
         };
 
-        assertThrows(log, () -> {
-            new SqlViewsTransferrer(src, log, metaCfg).transfer(consumer);
-
-            return null;
-        }, IgniteException.class, "Destination SQL view already exists");
+        new SqlViewsTransferrer(src, log, metaCfg).transfer(consumer);
 
         assertEquals(List.of(List.of(42)), sql(dest, "SELECT * FROM EXISTING_VIEW"));
     }

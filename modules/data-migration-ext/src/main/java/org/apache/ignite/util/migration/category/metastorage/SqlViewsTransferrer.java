@@ -30,8 +30,6 @@ import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.cache.query.FieldsQueryCursor;
 import org.apache.ignite.cache.query.SqlFieldsQuery;
 import org.apache.ignite.internal.IgniteEx;
-import org.apache.ignite.internal.processors.cache.query.IgniteQueryErrorCode;
-import org.apache.ignite.internal.processors.query.IgniteSQLException;
 import org.apache.ignite.internal.processors.query.schema.management.SchemaManager;
 import org.apache.ignite.internal.util.typedef.T2;
 import org.apache.ignite.spi.systemview.view.SystemView;
@@ -40,7 +38,7 @@ import org.apache.ignite.util.migration.IgniteMigrationCategory;
 import org.apache.ignite.util.migration.IgniteMigrationConsumer;
 import org.apache.ignite.util.migration.category.AbstractCategoryTransferrer;
 
-/** Transfers SQL views after destination cache configurations have been created. */
+/** Transfers SQL views after cache data and data structures. */
 public class SqlViewsTransferrer extends AbstractCategoryTransferrer<IgniteEx, T2<String, Serializable>> {
     /** Distributed metastorage key prefix for SQL views. */
     private static final String VIEW_PREFIX = "ignite.internal.sql.view.";
@@ -115,8 +113,10 @@ public class SqlViewsTransferrer extends AbstractCategoryTransferrer<IgniteEx, T
                     it.remove();
                 }
                 else {
-                    throw new IgniteException("Destination SQL view already exists [schema='" + view.schema() +
+                    log.warning("Skipped SQL view because a different destination view already exists [schema='" + view.schema() +
                         "', view='" + view.name() + "'].");
+
+                    it.remove();
                 }
             }
 
@@ -132,16 +132,22 @@ public class SqlViewsTransferrer extends AbstractCategoryTransferrer<IgniteEx, T
                         cursor.getAll();
                     }
                     catch (RuntimeException e) {
-                        if (!missingDependency(e))
-                            throw new IgniteException("Failed to validate SQL view [schema='" + view.schema() +
-                                "', view='" + view.name() + "'].", e);
-
                         validationErrs.put(view, e);
 
                         continue;
                     }
 
-                    dst.context().query().sqlViewManager().createView(view.schema(), view.name(), view.sql(), false);
+                    try {
+                        dst.context().query().sqlViewManager().createView(view.schema(), view.name(), view.sql(), false);
+                    }
+                    catch (IgniteCheckedException | RuntimeException e) {
+                        log.warning("Failed to create destination SQL view [schema='" + view.schema() +
+                            "', view='" + view.name() + "'].", e);
+
+                        it.remove();
+
+                        continue;
+                    }
 
                     info("Transferred SQL view [schema='" + view.schema() + "', view='" + view.name() + "'].");
 
@@ -163,21 +169,6 @@ public class SqlViewsTransferrer extends AbstractCategoryTransferrer<IgniteEx, T
         catch (IgniteCheckedException e) {
             throw new IgniteException("Failed to create destination SQL view.", e);
         }
-    }
-
-    /** Checks whether query validation failed because an SQL dependency is missing. */
-    private static boolean missingDependency(Throwable err) {
-        for (Throwable cause = err; cause != null; cause = cause.getCause()) {
-            if (cause instanceof IgniteSQLException) {
-                int code = ((IgniteSQLException)cause).statusCode();
-
-                if (code == IgniteQueryErrorCode.TABLE_NOT_FOUND || code == IgniteQueryErrorCode.SCHEMA_NOT_FOUND ||
-                    code == IgniteQueryErrorCode.VIEW_NOT_FOUND || code == IgniteQueryErrorCode.COLUMN_NOT_FOUND)
-                    return true;
-            }
-        }
-
-        return false;
     }
 
     /** Builds the key used by Ignite's SQL view manager. */
