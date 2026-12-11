@@ -57,8 +57,12 @@ import org.apache.ignite.lang.IgniteCallable;
 import org.apache.ignite.testframework.ListeningTestLogger;
 import org.apache.ignite.testframework.LogListener;
 import org.apache.ignite.util.migration.AbstractMigrationTest;
+import org.apache.ignite.util.migration.IgniteMigrationCategory;
+import org.apache.ignite.util.migration.IgniteMigrationConsumer;
 import org.apache.ignite.util.migration.IgniteToIgniteMigration;
 import org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration;
+import org.apache.ignite.util.migration.category.metastorage.MetastorageMigrationConfiguration;
+import org.apache.ignite.util.migration.category.metastorage.SqlViewsTransferrer;
 import org.junit.Assume;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -523,6 +527,16 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
         sql(src, "CREATE INDEX MIGRATION_TEST_AGE ON MIGRATION_TEST (AGE)");
         sql(src, "INSERT INTO MIGRATION_TEST VALUES (1, 'Alice', 30)");
         sql(src, "CREATE VIEW MIGRATION_VIEW AS SELECT ID, AGE FROM MIGRATION_TEST");
+        sql(src, "CREATE VIEW NESTED_VIEW AS SELECT ID FROM MIGRATION_VIEW");
+
+        QueryEntity entity = new QueryEntity(Integer.class.getName(), String.class.getName())
+            .setTableName("API_TABLE");
+
+        src.createCache(new CacheConfiguration<Integer, String>("api-cache")
+            .setSqlSchema("PUBLIC")
+            .setQueryEntities(List.of(entity))).put(1, "api-value");
+
+        sql(src, "CREATE VIEW API_VIEW AS SELECT _KEY, _VAL FROM API_TABLE");
 
         IgniteToIgniteMigrationConfiguration sqlCfg = new IgniteToIgniteMigrationConfiguration();
 
@@ -530,6 +544,8 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
         assertEquals(sql(src, "SELECT ID, NAME, AGE FROM MIGRATION_TEST"), sql(dest, "SELECT ID, NAME, AGE FROM MIGRATION_TEST"));
         assertEquals(sql(src, "SELECT * FROM MIGRATION_VIEW"), sql(dest, "SELECT * FROM MIGRATION_VIEW"));
+        assertEquals(sql(src, "SELECT * FROM NESTED_VIEW"), sql(dest, "SELECT * FROM NESTED_VIEW"));
+        assertEquals(sql(src, "SELECT * FROM API_VIEW"), sql(dest, "SELECT * FROM API_VIEW"));
         assertFalse(sql(dest, "SELECT INDEX_NAME FROM SYS.INDEXES WHERE INDEX_NAME = 'MIGRATION_TEST_AGE'").isEmpty());
     }
 
@@ -586,18 +602,16 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
         migrate(true, true, ps);
 
-        assertEquals(sql(src, "SELECT ID FROM INCLUDED"), sql(dest, "SELECT ID FROM INCLUDED"));
-
         AtomicInteger views = new AtomicInteger();
 
         dest.context().distributedMetastorage().iterate("ignite.internal.sql.view.", (key, val) -> views.incrementAndGet());
 
-        assertEquals(1, views.get());
+        assertEquals(0, views.get());
     }
 
     /** */
     @Test
-    public void testViewWithoutSchemaDoesNotFail() throws Exception {
+    public void testViewWithoutSchemaSkipped() throws Exception {
         // Thin migration does not transfer SQL views or distributed metastorage records.
         Assume.assumeTrue(srcThick && destThick);
 
@@ -609,6 +623,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
         IgniteToIgniteMigrationConfiguration os = new IgniteToIgniteMigrationConfiguration();
 
         os.getCache().setCacheGroupNames(List.of("empty-group"));
+
         migrate(true, true, os);
 
         assertNull(dest.cache("ORPHANED"));
@@ -674,6 +689,63 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
             marker = "custom-affinity";
         }
+    }
+
+    /** Existing destination views are never overwritten by the normal view migration path. */
+    @Test
+    public void testExistingSqlView() throws Exception {
+        Assume.assumeTrue(srcThick && destThick);
+
+        startClusters();
+
+        sql(src, "CREATE TABLE SOURCE_TABLE (ID INT PRIMARY KEY, VAL INT)");
+        sql(src, "CREATE VIEW EXISTING_VIEW AS SELECT ID FROM SOURCE_TABLE");
+        sql(dest, "CREATE TABLE DEST_TABLE (ID INT PRIMARY KEY, VAL INT)");
+        sql(dest, "INSERT INTO DEST_TABLE VALUES (42, 1)");
+        sql(dest, "CREATE VIEW EXISTING_VIEW AS SELECT ID FROM DEST_TABLE");
+
+        assertThrows(
+            log,
+            () -> {
+                migrate(true, true, new IgniteToIgniteMigrationConfiguration());
+
+                return null;
+            },
+            IgniteException.class,
+            "Destination SQL view already exists"
+        );
+
+        assertEquals(List.of(List.of(42)), sql(dest, "SELECT * FROM EXISTING_VIEW"));
+
+        MetastorageMigrationConfiguration metaCfg = new MetastorageMigrationConfiguration();
+
+        metaCfg.setIncludedKeys(List.of("*"));
+
+        IgniteMigrationConsumer<IgniteEx> consumer = new IgniteMigrationConsumer<>() {
+            @Override public <ENTITY> void accept(IgniteMigrationCategory category, ENTITY entity) {
+                fail("SQL views must not be written directly to metastorage.");
+            }
+
+            @Override public IgniteEx origin() {
+                return dest;
+            }
+
+            @Override public void connect() {
+                // No-op.
+            }
+
+            @Override public void close() {
+                // No-op.
+            }
+        };
+
+        assertThrows(log, () -> {
+            new SqlViewsTransferrer(src, log, metaCfg).transfer(consumer);
+
+            return null;
+        }, IgniteException.class, "Destination SQL view already exists");
+
+        assertEquals(List.of(List.of(42)), sql(dest, "SELECT * FROM EXISTING_VIEW"));
     }
 
     /** Store used to verify cache configuration transfer. */

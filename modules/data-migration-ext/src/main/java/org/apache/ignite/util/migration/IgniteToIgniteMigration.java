@@ -39,6 +39,7 @@ import org.apache.ignite.util.migration.category.cache.data.CacheDataTransferrer
 import org.apache.ignite.util.migration.category.cache.data.ThinClientCacheDataTransferrer;
 import org.apache.ignite.util.migration.category.datastructures.DataStructuresTransferrer;
 import org.apache.ignite.util.migration.category.metastorage.MetastorageTransferrer;
+import org.apache.ignite.util.migration.category.metastorage.SqlViewsTransferrer;
 import org.apache.ignite.util.migration.category.type.BinaryMetadataTransferrer;
 import org.apache.ignite.util.migration.category.type.ThinClientBinaryMetadataTransferrer;
 import org.apache.ignite.util.migration.category.type.ThinClientTypeMappingsTransferrer;
@@ -148,6 +149,8 @@ public class IgniteToIgniteMigration {
             }
 
             new MetastorageTransferrer(src, hasSqlSchemas, log, mCfg.getMetastorage()).transfer(to);
+
+            new SqlViewsTransferrer(src, log, mCfg.getMetastorage()).transfer(to);
         }
 
         if (cacheEntrySupported)

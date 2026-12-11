@@ -32,6 +32,7 @@ import org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration;
 import org.apache.ignite.util.migration.category.metastorage.MetastorageKeyFilter;
 import org.apache.ignite.util.migration.category.metastorage.MetastorageMigrationConfiguration;
 import org.apache.ignite.util.migration.category.metastorage.MetastorageTransferrer;
+import org.apache.ignite.util.migration.category.metastorage.SqlViewsTransferrer;
 import org.junit.Test;
 
 /** Distributed metastorage migration tests. */
@@ -158,6 +159,7 @@ public class MetastorageMigrationTest extends AbstractMigrationTest {
         };
 
         new MetastorageTransferrer(src, false, log, cfg).transfer(consumer);
+        new SqlViewsTransferrer(src, log, cfg).transfer(consumer);
 
         assertEquals(srcKeys, transferred);
 
@@ -166,6 +168,7 @@ public class MetastorageMigrationTest extends AbstractMigrationTest {
         transferred.clear();
 
         new MetastorageTransferrer(src, false, log, cfg).transfer(consumer);
+        new SqlViewsTransferrer(src, log, cfg).transfer(consumer);
 
         srcKeys.remove("migration.first");
         srcKeys.remove("migration.second");

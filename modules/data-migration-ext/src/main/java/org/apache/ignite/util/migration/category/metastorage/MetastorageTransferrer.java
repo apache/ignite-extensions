@@ -80,8 +80,10 @@ public class MetastorageTransferrer extends AbstractCategoryTransferrer<IgniteEx
 
         try {
             origin.context().distributedMetastorage().iterate("", (key, val) -> {
-                boolean selected = allKeys || key.toLowerCase(Locale.ROOT).startsWith(VIEW_PREFIX) || mCfg.includedKeys().contains(key) ||
-                    mCfg.includedPrefixes().stream().anyMatch(key::startsWith);
+                boolean isView = key.toLowerCase(Locale.ROOT).startsWith(VIEW_PREFIX);
+
+                boolean selected = !isView && (allKeys || mCfg.includedKeys().contains(key) ||
+                    mCfg.includedPrefixes().stream().anyMatch(key::startsWith));
 
                 if (!selected || !allKeys && !portable(key, hasSqlSchemas) || filters.stream().anyMatch(filter -> filter.test(key))) {
                     info("Skipped distributed metastorage entry [key='" + key + "', reason='filtered out'].");

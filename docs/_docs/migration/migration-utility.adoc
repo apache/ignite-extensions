@@ -204,13 +204,17 @@ thin-source migration does not transfer distributed metastorage, SQL views, or d
 
 == Distributed metastorage and data structures
 
-Distributed metastorage is transferred only from a thick source to a thick destination. By default, only SQL view
-entries are selected, subject to the existing SQL-schema check. To transfer additional entries explicitly, configure
+Distributed metastorage is transferred only from a thick source to a thick destination. SQL views are transferred after
+cache creation, including views over tables defined through `QueryEntity`. Their queries are validated against the
+destination, and dependent views are retried after their dependencies are created. Views with missing dependencies
+are skipped with a warning; other validation errors fail migration. An existing destination view with the same schema
+and name causes migration to fail. Migration is not atomic: previously created caches and views remain if a later step fails.
+Optional `metastorage.filters` also exclude matching views. To transfer additional metastorage entries explicitly, configure
 `metastorage.includedKeys` and `metastorage.includedPrefixes` in the migration XML. These exact keys and prefixes are
 case-sensitive. To select all entries, specify `*` in `metastorage.includedKeys`. The selected entries overwrite
-destination values. Cluster identity and graceful-shutdown keys, and SQL views that fail the SQL-schema check, are
-excluded unless `*` is specified. The `*` selection includes these internal entries and can overwrite destination
-cluster identity and settings. Optional `metastorage.filters` exclude matching keys even when `*` is specified.
+destination values. Cluster identity and graceful-shutdown keys are excluded unless `*` is specified. The `*` selection
+includes internal entries and can overwrite destination cluster identity and settings. SQL views still use the validated
+transfer described above. Optional `metastorage.filters` exclude matching keys even when `*` is specified.
 The example shows both selection and exclusion settings.
 
 Data structures state is included by default in thick-to-thick migrations. Use `--move-data-structures false` to skip it.
