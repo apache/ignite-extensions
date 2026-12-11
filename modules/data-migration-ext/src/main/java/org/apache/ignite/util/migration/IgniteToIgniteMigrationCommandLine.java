@@ -59,7 +59,7 @@ public class IgniteToIgniteMigrationCommandLine {
     private static final Set<String> FLAGS = new HashSet<>(Arrays.asList(
         "no-cache-create", "create-cache-if-not-exists", "no-binary-metadata-create",
         "no-mappings-create", "skip-expire-time", "skip-cdc-info", "use-data-streamer",
-        "allow-overwrite", "overwrite-data-structures"));
+        "allow-overwrite", "overwrite-data-structures", "skip-cache-config-enrichment"));
 
     /** Data streamer settings. */
     private static final Set<String> STREAMER_OPTIONS = new HashSet<>(Arrays.asList(
@@ -255,6 +255,7 @@ public class IgniteToIgniteMigrationCommandLine {
 
         cmCfg.setCreateCacheIfNotExists(options.containsKey("create-cache-if-not-exists"));
         cmCfg.setNoCacheCreate(options.containsKey("no-cache-create"));
+        cmCfg.setSkipEnrichment(options.containsKey("skip-cache-config-enrichment"));
 
         mCfg.setMoveDataStructures(bool(options, "move-data-structures", true));
         mCfg.setOverwriteDataStructures(options.containsKey("overwrite-data-structures"));
@@ -520,6 +521,9 @@ public class IgniteToIgniteMigrationCommandLine {
         if (!options.containsKey("no-cache-create"))
             dstSel.setNoCacheCreate(srcSel.noCacheCreate());
 
+        if (!options.containsKey("skip-cache-config-enrichment"))
+            dstSel.setSkipEnrichment(srcSel.skipEnrichment());
+
         if (!options.containsKey("create-cache-if-not-exists"))
             dstSel.setCreateCacheIfNotExists(srcSel.createCacheIfNotExists());
 
@@ -587,6 +591,7 @@ public class IgniteToIgniteMigrationCommandLine {
             "         --cache-group-names group1,group2 --batch-size N --read-threads N --write-threads N",
             "         --read-limit-in-sec N --write-limit-in-sec N --queue-capacity N",
             "         --no-cache-create | --create-cache-if-not-exists",
+            "         --skip-cache-config-enrichment",
             "         --no-binary-metadata-create --no-mappings-create --skip-expire-time",
             "         --skip-cdc-info",
             "         --move-data-structures true|false",

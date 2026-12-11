@@ -100,7 +100,8 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
      * @param dst Destination node.
      */
     public void prepare(IgniteEx dst) {
-        List<CacheConfigurationMigrationEntity> srcCaches = CacheConfigurationsTransferrer.sourceCaches(origin, CacheType.DATA_STRUCTURES);
+        List<CacheConfigurationMigrationEntity> srcCaches =
+            CacheConfigurationsTransferrer.sourceCaches(origin, CacheType.DATA_STRUCTURES, null, log);
 
         if (noCacheCreate) {
             for (CacheConfigurationMigrationEntity cache : srcCaches) {

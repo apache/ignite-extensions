@@ -54,6 +54,7 @@ import org.apache.ignite.internal.processors.cache.version.GridCacheVersion;
 import org.apache.ignite.internal.processors.query.QueryEntityEx;
 import org.apache.ignite.internal.util.typedef.T2;
 import org.apache.ignite.lang.IgniteCallable;
+import org.apache.ignite.testframework.GridTestUtils;
 import org.apache.ignite.testframework.ListeningTestLogger;
 import org.apache.ignite.testframework.LogListener;
 import org.apache.ignite.util.migration.AbstractMigrationTest;
@@ -144,6 +145,105 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
         return cfg.getCacheStoreFactory() != null && cfg.getCacheStoreSessionListenerFactories() != null &&
             cfg.getCacheStoreSessionListenerFactories().length == 1 && cfg.getInterceptor() != null &&
             cfg.getEvictionPolicyFactory() != null && cfg.getEvictionFilter() != null;
+    }
+
+    /** Basic configurations can be transferred without separately serialized fields. */
+    @Test
+    public void testSkipCacheConfigurationEnrichment() throws Exception {
+        // Enrichment is available only on a thick source; verify both destination connection types.
+        Assume.assumeTrue(srcThick);
+
+        startClusters();
+
+        CacheConfiguration<Integer, String> srcCfg = new CacheConfiguration<Integer, String>("basic-config")
+            .setCacheStoreFactory(FactoryBuilder.factoryOf(TestStore.class))
+            .setInterceptor(new CacheInterceptorAdapter<>())
+            .setReadThrough(true)
+            .setWriteThrough(true);
+
+        src.createCache(srcCfg).put(1, "value");
+
+        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+
+        cfg.getCache().setSkipEnrichment(true);
+        cfg.getCacheData().setSkipConflictVersion(true);
+
+        migrate(true, destThick, cfg);
+
+        assertEquals("value", dest.cache("basic-config").get(1));
+
+        CacheConfiguration<?, ?> actual = dest.cache("basic-config").getConfiguration(CacheConfiguration.class);
+
+        assertNull(actual.getCacheStoreFactory());
+        assertNull(actual.getInterceptor());
+        assertFalse(actual.isReadThrough());
+        assertFalse(actual.isWriteThrough());
+    }
+
+    /** Missing interceptor classes fail enrichment unless separately serialized fields are skipped. */
+    @Test
+    public void testMissingCacheConfigurationClass() throws Exception {
+        // Enrichment is specific to thick sources; both destination types must support the reduced configuration.
+        Assume.assumeTrue(srcThick);
+
+        String clsName = "migration.unavailable.IsolatedInterceptor";
+
+        GridTestUtils.assertThrows(log, () -> Class.forName(clsName), ClassNotFoundException.class, clsName);
+
+        startClusters();
+
+        src.compute(src.cluster().forServers()).run(() -> {
+            try {
+                @SuppressWarnings("unchecked")
+                CacheInterceptorAdapter<Integer, String> interceptor =
+                    (CacheInterceptorAdapter<Integer, String>)Class.forName("migration.unavailable.IsolatedInterceptor")
+                        .getConstructor().newInstance();
+
+                Ignition.localIgnite().getOrCreateCache(
+                    new CacheConfiguration<Integer, String>("isolated-interceptor").setInterceptor(interceptor)).put(1, "value");
+            }
+            catch (ReflectiveOperationException e) {
+                throw new IgniteException("Failed to create source interceptor.", e);
+            }
+        });
+
+        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+
+        cfg.getCacheData().setSkipConflictVersion(true);
+
+        Throwable err = GridTestUtils.assertThrows(
+            log,
+            () -> {
+                migrate(true, destThick, cfg);
+
+                return null;
+            },
+            IgniteException.class,
+            "Failed to restore cache configuration"
+        );
+
+        boolean missingCls = false;
+
+        for (Throwable cause = err; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ClassNotFoundException && clsName.equals(cause.getMessage()))
+                missingCls = true;
+        }
+
+        assertTrue("Expected the interceptor class to be unavailable to the migration process", missingCls);
+
+        assertNull(dest.cache("isolated-interceptor"));
+
+        cfg.getCache().setSkipEnrichment(true);
+
+        migrate(true, destThick, cfg);
+
+        assertEquals("value", dest.cache("isolated-interceptor").get(1));
+        assertNull(dest.cache("isolated-interceptor").getConfiguration(CacheConfiguration.class).getInterceptor());
+    }
+
+    /** {@inheritDoc} */
+    @Override protected String sourceServerClassPath() throws Exception {
+        return new java.io.File(getClass().getResource("/migration/isolated/").toURI()).getAbsolutePath();
     }
 
     /** {@inheritDoc} */
@@ -547,6 +647,13 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
         assertEquals(sql(src, "SELECT * FROM NESTED_VIEW"), sql(dest, "SELECT * FROM NESTED_VIEW"));
         assertEquals(sql(src, "SELECT * FROM API_VIEW"), sql(dest, "SELECT * FROM API_VIEW"));
         assertFalse(sql(dest, "SELECT INDEX_NAME FROM SYS.INDEXES WHERE INDEX_NAME = 'MIGRATION_TEST_AGE'").isEmpty());
+
+        sqlCfg.getCache().setCreateCacheIfNotExists(true);
+
+        migrate(true, true, sqlCfg);
+
+        assertEquals(sql(src, "SELECT * FROM NESTED_VIEW"), sql(dest, "SELECT * FROM NESTED_VIEW"));
+        assertEquals(sql(src, "SELECT * FROM API_VIEW"), sql(dest, "SELECT * FROM API_VIEW"));
     }
 
     /** Cache API query entities and SQL-created table configurations retain their SQL-created flags. */

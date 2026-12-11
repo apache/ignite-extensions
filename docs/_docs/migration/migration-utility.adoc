@@ -84,6 +84,10 @@ Destination caches are created by default. If a cache already exists, migration 
 For a thick source, classes used by cache configurations and their dependencies must be available to the migration
 process and destination cluster. Migration fails if a configuration cannot be deserialized.
 
+Use `--skip-cache-config-enrichment` to transfer the basic configuration without separately serialized fields. Store,
+interceptor and eviction settings may be omitted; read-through, write-through and write-behind are disabled. The cache
+transformer receives this reduced configuration. In XML, set `cache.skipEnrichment` to `true`.
+
 Use `--no-cache-create` to require existing destination caches. It takes precedence over `--create-cache-if-not-exists`.
 
 Migration does not delete destination entries absent from the source.
@@ -141,6 +145,7 @@ Use `bin/ignite-to-ignite.sh --help` for the complete usage summary. The main op
 |`--config FILE` |— |Spring XML migration settings.
 |`--cache-group-names a,b` |All user caches |Select cache groups or caches.
 |`--no-cache-create` |`false` |Skips creation of destination caches.
+|`--skip-cache-config-enrichment` |`false` |Skip separately serialized cache configuration fields.
 |`--create-cache-if-not-exists` |`false` |Create missing destination caches.
 |`--move-data-structures true/false` |`true` |Whether to migrate data-structure state.
 |`--overwrite-data-structures` |`false` |Replace existing destination data structures with source state.
@@ -191,7 +196,7 @@ process. It does not transfer distributed metastorage, SQL views, or data struct
 == SQL views and distributed metastorage
 
 Thick-to-thick migration transfers SQL views after creating caches. Views with missing dependencies are skipped with a
-warning. Other validation errors and existing destination views cause migration to fail.
+warning. Other validation errors and different existing destination views cause migration to fail. Identical existing views are skipped.
 
 Other metastorage entries require explicit selection in the migration XML. Use `metastorage.includedKeys` or
 `metastorage.includedPrefixes`; keys and prefixes are case-sensitive. Selected entries overwrite destination values.

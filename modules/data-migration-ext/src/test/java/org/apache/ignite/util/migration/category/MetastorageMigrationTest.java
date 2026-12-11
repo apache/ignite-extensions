@@ -185,6 +185,31 @@ public class MetastorageMigrationTest extends AbstractMigrationTest {
         assertEquals(srcKeys, transferred);
     }
 
+    /** Wildcard migration preserves the destination identity and permits a subsequent migration. */
+    @Test
+    public void testWildcardPreservesDestinationIdentity() throws Exception {
+        startClusters();
+
+        ClusterIdAndTag identity = dest.context().distributedMetastorage().read(CLUSTER_ID_TAG_KEY);
+
+        src.context().distributedMetastorage().write("migration.wildcard", "value");
+
+        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+
+        cfg.getMetastorage().setIncludedKeys(List.of("*"));
+
+        migrate(true, true, cfg);
+
+        assertEquals(identity, dest.context().distributedMetastorage().read(CLUSTER_ID_TAG_KEY));
+        assertEquals(identity.id(), dest.cluster().id());
+        assertEquals("value", dest.context().distributedMetastorage().read("migration.wildcard"));
+
+        migrate(true, true, cfg);
+
+        assertEquals(identity, dest.context().distributedMetastorage().read(CLUSTER_ID_TAG_KEY));
+        assertEquals(identity.id(), dest.cluster().id());
+    }
+
     /** Executes SQL against the PUBLIC schema. */
     private static List<List<?>> sql(IgniteEx node, String sql) {
         return node.context().query().querySqlFields(new SqlFieldsQuery(sql).setSchema("PUBLIC"), false).getAll();

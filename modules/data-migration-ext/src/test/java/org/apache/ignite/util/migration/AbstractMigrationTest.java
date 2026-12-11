@@ -232,7 +232,12 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
         List<String> jvmArgs = new ArrayList<>(U.jvmArgs());
 
         jvmArgs.add("-cp");
-        jvmArgs.add(System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")));
+        String clsPath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
+
+        if (name.startsWith(SRC) && sourceServerClassPath() != null)
+            clsPath += java.io.File.pathSeparator + sourceServerClassPath();
+
+        jvmArgs.add(clsPath);
 
         GridJavaProcess proc = GridJavaProcess.exec(
             IgniteNodeRunner.class.getName(),
@@ -255,6 +260,11 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
                 return false;
             }
         }, 30_000));
+    }
+
+    /** @return Additional classpath for source server JVMs, if required by the test. */
+    protected @Nullable String sourceServerClassPath() throws Exception {
+        return null;
     }
 
     /** Source endpoint targeting the source cluster. */

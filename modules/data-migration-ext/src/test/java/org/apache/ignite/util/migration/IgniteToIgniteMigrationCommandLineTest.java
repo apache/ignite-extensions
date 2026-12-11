@@ -144,6 +144,11 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
 
         assertTrue(noCreate.getCache().noCacheCreate());
 
+        IgniteToIgniteMigrationConfiguration skipEnrichment = configuration(parse(
+            "--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml", "--skip-cache-config-enrichment"));
+
+        assertTrue(skipEnrichment.getCache().skipEnrichment());
+
         Map<String, String> thinOptions = parse("--src-thin", "127.0.0.1:10800,127.0.0.1:10801",
             "--dest-thin-config", "dest-thin.xml");
 
@@ -171,12 +176,15 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
 
             IgniteToIgniteMigrationConfiguration xmlCfg = beans.values().iterator().next();
 
+            xmlCfg.getCache().setSkipEnrichment(true);
+
             Function<CacheConfiguration<?, ?>, CacheConfiguration<?, ?>> transformer = Function.identity();
             xmlCfg.getCache().setCacheConfigurationTransformer(transformer);
 
             IgniteToIgniteMigrationCommandLine.merge(cfg, xmlCfg, options);
 
             assertFalse(cfg.moveDataStructures());
+            assertTrue(cfg.getCache().skipEnrichment());
 
             assertTrue(cfg.getCacheData().skipConflictVersion());
             assertEquals(2, cfg.getCacheData().readThreads());

@@ -19,6 +19,7 @@ package org.apache.ignite.util.migration.category.cache.configuration;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.apache.ignite.IgniteException;
 import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.internal.IgniteEx;
@@ -38,7 +39,7 @@ public class CacheConfigurationsTransferrer extends AbstractCacheConfigurationsT
 
     /** {@inheritDoc} */
     @Override List<CacheConfigurationMigrationEntity> sourceCaches() {
-        return sourceCaches(origin, CacheType.USER);
+        return sourceCaches(origin, CacheType.USER, mCfg, log);
     }
 
     /**
@@ -46,17 +47,53 @@ public class CacheConfigurationsTransferrer extends AbstractCacheConfigurationsT
      *
      * @param src Source to read.
      * @param cacheType Cache type to include.
+     * @param mCfg User cache selection and enrichment settings, or {@code null} for data-structure caches.
+     * @param log Logger.
      * @return Selected caches configurations entities.
      */
-    public static List<CacheConfigurationMigrationEntity> sourceCaches(IgniteEx src, CacheType cacheType) {
+    public static List<CacheConfigurationMigrationEntity> sourceCaches(
+        IgniteEx src,
+        CacheType cacheType,
+        CacheMigrationConfiguration mCfg,
+        IgniteLogger log
+    ) {
         List<CacheConfigurationMigrationEntity> res = new ArrayList<>();
 
         for (DynamicCacheDescriptor desc : src.context().cache().cacheDescriptors().values()) {
             if (desc.cacheType() != cacheType)
                 continue;
 
-            CacheConfiguration<?, ?> cacheCfg = new CacheConfiguration<>(src.context().cache().enricher().enrichFully(
-                desc.cacheConfiguration(), desc.cacheConfigurationEnrichment()));
+            if (mCfg != null && !mCfg.includes(desc.cacheConfiguration())) {
+                if (log.isInfoEnabled())
+                    log.info("Skipped cache [sourceName='" + desc.cacheName() + "', reason='cache or cache group filter'].");
+
+                continue;
+            }
+
+            CacheConfiguration<?, ?> cacheCfg;
+
+            if (mCfg != null && mCfg.skipEnrichment()) {
+                cacheCfg = new CacheConfiguration<>(src.context().cache().splitter().split(desc).get1());
+
+                cacheCfg.setReadThrough(false);
+                cacheCfg.setWriteThrough(false);
+                cacheCfg.setWriteBehindEnabled(false);
+                cacheCfg.setLoadPreviousValue(false);
+
+                log.warning("Separately serialized cache configuration fields are skipped [cache='" + desc.cacheName() +
+                    "']. Store, interceptor and eviction settings may be missing; store operations are disabled.");
+            }
+            else {
+                try {
+                    cacheCfg = new CacheConfiguration<>(src.context().cache().enricher().enrichFully(
+                        desc.cacheConfiguration(), desc.cacheConfigurationEnrichment()));
+                }
+                catch (IgniteException e) {
+                    throw new IgniteException("Failed to restore cache configuration [cache='" + desc.cacheName() +
+                        "']. Check that cache configuration classes and dependencies are on the migration classpath, " +
+                        "or use '--skip-cache-config-enrichment' to skip separately serialized fields.", e);
+                }
+            }
 
             // Use the live SQL schema: the original query entities may not reflect later column or index changes.
             cacheCfg.clearQueryEntities();

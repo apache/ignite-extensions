@@ -37,6 +37,28 @@ public class CacheMigrationConfiguration {
     /** Whether destination cache creation is disabled. */
     private boolean noCacheCreate;
 
+    /** Whether cache configuration enrichment is skipped for a thick source. */
+    private boolean skipEnrichment;
+
+    /**
+     * @return Whether to skip cache configuration enrichment for a thick source.
+     *     See {@link #setSkipEnrichment(boolean)}.
+     */
+    public boolean skipEnrichment() {
+        return skipEnrichment;
+    }
+
+    /**
+     * Controls whether to skip cache configuration fields stored separately by Ignite, such as the cache store,
+     * interceptor and eviction settings. When enabled, the transformer receives a basic configuration with store
+     * operations disabled. Applies to user caches read through a thick source connection.
+     *
+     * @param val Whether to skip cache configuration enrichment.
+     */
+    public void setSkipEnrichment(boolean val) {
+        skipEnrichment = val;
+    }
+
     /** */
     private Function<CacheConfiguration<?, ?>, CacheConfiguration<?, ?>> cacheCfgTransformer = Function.identity();
 

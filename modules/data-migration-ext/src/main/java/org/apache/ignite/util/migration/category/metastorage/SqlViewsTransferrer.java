@@ -86,6 +86,8 @@ public class SqlViewsTransferrer extends AbstractCategoryTransferrer<IgniteEx, T
 
         List<SqlViewView> views = new ArrayList<>();
 
+        Map<String, Serializable> srcRecords = new TreeMap<>(records);
+
         for (SqlViewView view : sysViews) {
             String key = viewKey(view.schema(), view.name());
 
@@ -97,8 +99,22 @@ public class SqlViewsTransferrer extends AbstractCategoryTransferrer<IgniteEx, T
             throw new IgniteException("Source SQL view definitions are not registered [keys=" + records.keySet() + "].");
 
         try {
-            for (SqlViewView view : views) {
-                if (dst.context().distributedMetastorage().read(viewKey(view.schema(), view.name())) != null) {
+            for (Iterator<SqlViewView> it = views.iterator(); it.hasNext();) {
+                SqlViewView view = it.next();
+
+                String key = viewKey(view.schema(), view.name());
+
+                Serializable dstView = dst.context().distributedMetastorage().read(key);
+
+                if (dstView == null)
+                    continue;
+
+                if (dstView.equals(srcRecords.get(key))) {
+                    info("Skipped identical destination SQL view [schema='" + view.schema() + "', view='" + view.name() + "'].");
+
+                    it.remove();
+                }
+                else {
                     throw new IgniteException("Destination SQL view already exists [schema='" + view.schema() +
                         "', view='" + view.name() + "'].");
                 }
