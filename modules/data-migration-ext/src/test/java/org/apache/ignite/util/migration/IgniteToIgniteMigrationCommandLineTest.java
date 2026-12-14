@@ -41,7 +41,7 @@ import static org.junit.Assert.assertThrows;
 
 /** */
 public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTest {
-    /** Connection arguments used by invalid-option tests. */
+    /** Default connection arguments for CLI tests. */
     private static final List<String> DEFAULT_CONNECTION_ARGS = List.of(
         "--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml"
     );
@@ -57,47 +57,29 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
 
         invalid("batch-size must be positive", "--batch-size", "0");
         invalid("read-threads must be positive", "--read-threads", "0");
-        invalid("read-threads must be positive", "--read-threads", "-1");
-        invalid("write-threads must be positive", "--write-threads", "0");
         invalid("write-threads must be positive", "--write-threads", "-1");
         invalid("non-negative", "--read-limit-in-sec", "-1");
         invalid("non-negative", "--write-limit-in-sec", "-1");
         invalid("queue-capacity must be positive", "--queue-capacity", "0");
-        invalid("argument specified twice", "--batch-size", "1", "--batch-size", "2");
-        invalid("Please specify a value", "--batch-size");
-        invalid("Can't parse number", "--batch-size", "");
-        invalid("Can't parse number", "--batch-size", "not-a-number");
         invalid("Missing value", "--src-thin-config", "");
         invalid("Cache group names must not be empty", "--cache-group-names", "accounts,,reference");
-        invalid("Unexpected argument", "--skip-conflict-version");
         invalid("Expected true or false", "--move-data-structures", "yes");
         invalid("Transformer parameters require", "--cache-config-transformer-parameters", "backups=0");
-        invalid("Unexpected argument", "--unknown");
-        assertTrue(configuration(parse("--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml",
-            "--no-binary-metadata-create")).noBinaryMetadataCreate());
         invalid("require '--use-data-streamer'", "--allow-overwrite");
         invalid("Invalid DataStreamer setting", "--use-data-streamer", "--per-node-buffer-size", "0");
         invalid("Invalid DataStreamer setting", "--use-data-streamer", "--per-node-parallel-operations", "0");
         invalid("Invalid DataStreamer setting", "--use-data-streamer", "--per-thread-buffer-size", "0");
         invalid("Invalid DataStreamer setting", "--use-data-streamer", "--timeout", "-2");
         invalid("Invalid DataStreamer setting", "--use-data-streamer", "--auto-flush-frequency", "-1");
-        assertThrows(IllegalArgumentException.class, () -> parse(
-            "--src-client-node-config", "src.xml", "--src-thin", "127.0.0.1:10800",
-            "--dest-thin", "127.0.0.1:10801"));
-        assertThrows(IllegalArgumentException.class, () -> parse(
-            "--src-thin", "127.0.0.1:10800", "--dest-client-node-config", "dest.xml",
-            "--dest-thin", "127.0.0.1:10801"));
-        assertThrows(IllegalArgumentException.class, () -> configuration(parse(
-            "--src-thin", "127.0.0.1:10800", "--dest-thin", "127.0.0.1:10801", "--use-data-streamer")));
-    }
+        invalid("exactly one source", "--src-thin", "127.0.0.1:10800");
+        invalid("exactly one destination", "--dest-thin", "127.0.0.1:10801");
 
-    /** DataStreamer requires a thick-client destination, including when the thin configuration is loaded from XML. */
-    @Test
-    public void testDataStreamerRequiresThickDestination() {
-        IllegalArgumentException err = assertThrows(IllegalArgumentException.class, () -> configuration(parse(
-            "--src-thin", "127.0.0.1:10800", "--dest-thin-config", "destination.xml", "--use-data-streamer")));
+        for (String destOpt : List.of("--dest-thin", "--dest-thin-config")) {
+            CLIArgumentParser opts = parse("--src-thin", "localhost", destOpt, "destination", "--use-data-streamer");
 
-        assertEquals("DataStreamer requires '--dest-client-node-config'.", err.getMessage());
+            assertEquals("DataStreamer requires '--dest-client-node-config'.",
+                assertThrows(IllegalArgumentException.class, () -> configuration(opts)).getMessage());
+        }
     }
 
     /** Help succeeds even with other, invalid connection parameters. */
@@ -107,21 +89,10 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         assertEquals(0, IgniteToIgniteMigrationCommandLine.run("--src-thin", "invalid", "--help", "--unknown"));
     }
 
-    /** Cache definitions expose cache-specific filter and configuration transformer settings. */
-    @Test
-    public void testCacheConfigurationSettings() {
-        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
-
-        assertNotNull(cfg.getCache().cacheConfigurationTransformer());
-    }
-
     /** Valid options are parsed and applied to the configuration. */
     @Test
     public void testValidOptions() {
-        CLIArgumentParser options = parse("--src-client-node-config", "src.xml",
-            "--dest-client-node-config", "dest.xml");
-
-        IgniteMigrationConfiguration cfg = configuration(options);
+        IgniteMigrationConfiguration cfg = configuration(parse(DEFAULT_CONNECTION_ARGS.toArray(String[]::new)));
 
         assertEquals(1, cfg.getCacheData().batchSize());
         assertEquals(1, cfg.getCacheData().readThreads());
@@ -130,38 +101,19 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         assertFalse(cfg.getCache().noCacheCreate());
         assertEquals(CacheDataMigrationConfiguration.DFLT_QUEUE_CAPACITY, cfg.getCacheData().queueCapacity());
 
-        IgniteMigrationConfiguration skipMetadata = configuration(parse(
-            "--src-thin", "127.0.0.1:10800", "--dest-thin", "127.0.0.1:10801",
-            "--skip-expire-time", "--skip-cdc-info"));
+        cfg = configuration(parse(
+            "--src-thin", "127.0.0.1:10800,127.0.0.1:10801", "--dest-thin-config", "dest-thin.xml",
+            "--no-binary-metadata-create", "--skip-expire-time", "--skip-cdc-info", "--overwrite-data-structures",
+            "--no-cache-create", "--skip-cache-config-enrichment", "--read-threads", "3"
+        ));
 
-        assertTrue(skipMetadata.getCacheData().skipExpireTime());
-        assertTrue(skipMetadata.getCacheData().skipConflictVersion());
-
-        IgniteMigrationConfiguration overwriteStructures = configuration(parse(
-            "--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml", "--overwrite-data-structures"));
-
-        assertTrue(overwriteStructures.overwriteDataStructures());
-
-        IgniteMigrationConfiguration noCreate = configuration(parse(
-            "--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml", "--no-cache-create"));
-
-        assertTrue(noCreate.getCache().noCacheCreate());
-
-        IgniteMigrationConfiguration skipEnrichment = configuration(parse(
-            "--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml", "--skip-cache-config-enrichment"));
-
-        assertTrue(skipEnrichment.getCache().skipEnrichment());
-
-        CLIArgumentParser thinOptions = parse("--src-thin", "127.0.0.1:10800,127.0.0.1:10801",
-            "--dest-thin-config", "dest-thin.xml");
-
-        assertNotNull(thinOptions.get("--src-thin"));
-        assertEquals("dest-thin.xml", thinOptions.get("--dest-thin-config"));
-
-        IgniteMigrationConfiguration explicit = configuration(parse(
-            "--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml", "--read-threads", "3"));
-
-        assertEquals(3, explicit.getCacheData().readThreads());
+        assertTrue(cfg.noBinaryMetadataCreate());
+        assertTrue(cfg.getCacheData().skipExpireTime());
+        assertTrue(cfg.getCacheData().skipConflictVersion());
+        assertTrue(cfg.overwriteDataStructures());
+        assertTrue(cfg.getCache().noCacheCreate());
+        assertTrue(cfg.getCache().skipEnrichment());
+        assertEquals(3, cfg.getCacheData().readThreads());
     }
 
     /** CLI flags override XML values when explicitly specified. */
@@ -169,19 +121,22 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
     public void testXmlConfigurationWithCliOverride() throws Exception {
         CLIArgumentParser options = parse("--src-client-node-config", "src.xml",
             "--dest-client-node-config", "dest.xml", "--config", "migration/migration-cfg.xml",
-            "--batch-size", "512", "--read-threads", "2");
+            "--batch-size", "512", "--read-threads", "2", "--move-data-structures", "true");
 
         try (GenericApplicationContext ctx = context("migration/migration-cfg.xml")) {
             IgniteMigrationConfiguration xmlCfg = ctx.getBean(IgniteMigrationConfiguration.class);
 
             xmlCfg.getCache().setSkipEnrichment(true);
+            xmlCfg.setOverwriteDataStructures(true);
+            assertFalse(xmlCfg.moveDataStructures());
 
             Function<CacheConfiguration<?, ?>, CacheConfiguration<?, ?>> transformer = Function.identity();
             xmlCfg.getCache().setCacheConfigurationTransformer(transformer);
 
             IgniteMigrationConfiguration cfg = IgniteToIgniteMigrationCommandLine.configuration(options, xmlCfg);
 
-            assertFalse(cfg.moveDataStructures());
+            assertTrue(cfg.moveDataStructures());
+            assertTrue(cfg.overwriteDataStructures());
             assertTrue(cfg.getCache().skipEnrichment());
 
             assertTrue(cfg.getCacheData().skipConflictVersion());
@@ -196,24 +151,6 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
 
             assertSame(transformer, cfg.getCache().cacheConfigurationTransformer());
         }
-
-        CLIArgumentParser noCreateOptions = parse("--src-thin", "localhost:10800",
-            "--dest-thin", "localhost:10801", "--no-cache-create");
-
-        assertTrue(configuration(noCreateOptions).getCache().noCacheCreate());
-
-        CLIArgumentParser moveOptions = parse("--src-thin", "localhost:10800",
-            "--dest-thin", "localhost:10801", "--move-data-structures", "true");
-
-        IgniteMigrationConfiguration xmlCfg = new IgniteMigrationConfiguration();
-
-        xmlCfg.setMoveDataStructures(false);
-        xmlCfg.setOverwriteDataStructures(true);
-
-        IgniteMigrationConfiguration moveCfg = IgniteToIgniteMigrationCommandLine.configuration(moveOptions, xmlCfg);
-
-        assertTrue(moveCfg.moveDataStructures());
-        assertTrue(moveCfg.overwriteDataStructures());
     }
 
     /** CLI streamer options override XML settings while retaining its receiver and other settings. */

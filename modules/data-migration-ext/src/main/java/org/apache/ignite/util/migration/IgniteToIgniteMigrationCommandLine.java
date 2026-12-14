@@ -19,7 +19,6 @@ package org.apache.ignite.util.migration;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,8 +41,8 @@ import org.apache.ignite.util.migration.category.cache.data.CacheDataMigrationCo
 import org.apache.ignite.util.migration.endpoint.ThickClientIgniteMigrationEndpoint;
 import org.apache.ignite.util.migration.endpoint.ThinClientIgniteMigrationEndpoint;
 import org.jetbrains.annotations.Nullable;
-import org.springframework.beans.factory.xml.XmlBeanDefinitionReader;
 import org.springframework.context.support.GenericApplicationContext;
+import org.springframework.context.support.GenericXmlApplicationContext;
 import org.springframework.core.io.UrlResource;
 
 import static org.apache.ignite.internal.IgniteVersionUtils.COPYRIGHT;
@@ -133,17 +132,12 @@ public class IgniteToIgniteMigrationCommandLine {
                 IgniteMigrationConfiguration cfg = configuration(options, cfgCtx == null ? new IgniteMigrationConfiguration() :
                     bean(cfgCtx, IgniteMigrationConfiguration.class, "migration configuration"));
 
-                IgniteConfiguration srcCfg = options.get("--src-client-node-config") != null
-                    ? nodeConfiguration(srcCtx, "source")
-                    : null;
-
+                IgniteConfiguration srcCfg = options.get("--src-client-node-config") != null ? nodeConfiguration(srcCtx, "source") : null;
                 IgniteConfiguration destCfg = options.get("--dest-client-node-config") != null
                     ? nodeConfiguration(destCtx, "destination")
                     : null;
 
-                ClientConfiguration srcClientCfg = srcCfg == null
-                    ? thinConfiguration(options, "src", srcCtx)
-                    : null;
+                ClientConfiguration srcClientCfg = srcCfg == null ? thinConfiguration(options, "src", srcCtx) : null;
 
                 ClientConfiguration destClientCfg = destCfg == null && options.get("--destination") == null
                     ? thinConfiguration(options, "dest", destCtx)
@@ -236,7 +230,7 @@ public class IgniteToIgniteMigrationCommandLine {
         for (var props : List.of(MIGRATION_PROPERTIES, CACHE_PROPERTIES, DATA_PROPERTIES, STREAMER_OPTIONS))
             props.forEach(prop -> descriptors.add(prop.arg()));
 
-        return new CLIArgumentParser(Collections.emptyList(), descriptors, null);
+        return new CLIArgumentParser(List.of(), descriptors, null);
     }
 
     /** Non-empty string argument. */
@@ -325,33 +319,12 @@ public class IgniteToIgniteMigrationCommandLine {
 
     /** */
     static @Nullable GenericApplicationContext context(@Nullable String path) throws Exception {
-        if (path == null)
-            return null;
-
-        GenericApplicationContext ctx = new GenericApplicationContext();
-
-        try {
-            new XmlBeanDefinitionReader(ctx).loadBeanDefinitions(new UrlResource(U.resolveSpringUrl(path)));
-
-            ctx.refresh();
-
-            return ctx;
-        }
-        catch (Exception e) {
-            ctx.close();
-
-            throw e;
-        }
+        return path == null ? null : new GenericXmlApplicationContext(new UrlResource(U.resolveSpringUrl(path)));
     }
 
     /** */
     static IgniteConfiguration nodeConfiguration(GenericApplicationContext ctx, String role) {
-        Map<String, IgniteConfiguration> beans = ctx.getBeansOfType(IgniteConfiguration.class);
-
-        if (beans.size() != 1)
-            throw new IllegalArgumentException("Expected exactly one IgniteConfiguration bean for " + role + '.');
-
-        return new IgniteConfiguration(beans.values().iterator().next()).setClientMode(true)
+        return new IgniteConfiguration(bean(ctx, IgniteConfiguration.class, role)).setClientMode(true)
             .setIgniteInstanceName("migration-" + role + '-' + UUID.randomUUID());
     }
 
@@ -406,10 +379,8 @@ public class IgniteToIgniteMigrationCommandLine {
     private static <T> T bean(GenericApplicationContext ctx, Class<T> type, String role) {
         Map<String, T> beans = ctx.getBeansOfType(type);
 
-        if (beans.size() != 1) {
-            throw new IllegalArgumentException("Expected exactly one " + type.getSimpleName() + " bean for " + role
-                + ", found " + beans.size() + '.');
-        }
+        if (beans.size() != 1)
+            throw new IllegalArgumentException("Expected exactly one " + type.getSimpleName() + " bean for " + role + '.');
 
         return beans.values().iterator().next();
     }
