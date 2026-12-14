@@ -183,17 +183,28 @@ public class IgniteToIgniteMigrationCommandLine {
         for (String name : Arrays.asList(
             "src-client-node-config", "src-thin", "src-thin-config", "dest-client-node-config", "dest-thin",
             "dest-thin-config", "destination", "config", "cache-group-names", "cache-config-transformer",
-            "cache-config-transformer-parameters", "move-data-structures")) {
+            "cache-config-transformer-parameters")) {
             descriptors.add(optionalArgument("--" + name, String.class).withValidator((arg, val) -> {
                 if (val.isEmpty())
                     throw new IllegalArgumentException("Missing value for '" + arg + "'.");
             }).build());
         }
 
+        // Boolean arguments are flags in CLIArgumentParser, while this option accepts an explicit value.
+        descriptors.add(optionalArgument("--move-data-structures", String.class).withValidator((arg, val) -> {
+            if (!"true".equalsIgnoreCase(val) && !"false".equalsIgnoreCase(val))
+                throw new IllegalArgumentException("Expected true or false for '" + arg + "'.");
+        }).build());
+
         for (String name : Arrays.asList(
-            "batch-size", "read-threads", "write-threads", "read-limit-in-sec", "write-limit-in-sec", "queue-capacity",
-            "per-node-buffer-size", "per-node-parallel-operations", "per-thread-buffer-size", "timeout", "auto-flush-frequency"))
+            "batch-size", "read-threads", "write-threads", "read-limit-in-sec", "write-limit-in-sec", "queue-capacity"))
             descriptors.add(optionalArgument("--" + name, Integer.class).build());
+
+        for (String name : Arrays.asList("per-node-buffer-size", "per-node-parallel-operations", "per-thread-buffer-size"))
+            descriptors.add(streamerArgument(name, 1));
+
+        descriptors.add(streamerArgument("timeout", -1));
+        descriptors.add(streamerArgument("auto-flush-frequency", 0));
 
         // Preserve absence separately from false so CLI flags override XML only when supplied.
         for (String name : Arrays.asList(
@@ -215,6 +226,14 @@ public class IgniteToIgniteMigrationCommandLine {
         configuration(parser).validate();
 
         return parser;
+    }
+
+    /** DataStreamer integer argument with the same bounds as the streamer API. */
+    private static CLIArgument<Integer> streamerArgument(String name, int min) {
+        return optionalArgument("--" + name, Integer.class).withValidator((arg, val) -> {
+            if (val < min)
+                throw new IllegalArgumentException("Invalid DataStreamer setting: '" + arg + "'.");
+        }).build();
     }
 
     /** Requires exactly one connection option. */
@@ -243,7 +262,9 @@ public class IgniteToIgniteMigrationCommandLine {
         cmCfg.setNoCacheCreate(Boolean.TRUE.equals(options.get("--no-cache-create")));
         cmCfg.setSkipEnrichment(Boolean.TRUE.equals(options.get("--skip-cache-config-enrichment")));
 
-        mCfg.setMoveDataStructures(bool(options.get("--move-data-structures"), "move-data-structures", true));
+        String moveStructures = options.get("--move-data-structures");
+
+        mCfg.setMoveDataStructures(moveStructures == null || Boolean.parseBoolean(moveStructures));
         mCfg.setOverwriteDataStructures(Boolean.TRUE.equals(options.get("--overwrite-data-structures")));
 
         CacheDataMigrationConfiguration dataCfg = mCfg.getCacheData();
@@ -290,12 +311,6 @@ public class IgniteToIgniteMigrationCommandLine {
         if (cfg.getCacheData().useDataStreamer() && options.get("--dest-client-node-config") == null)
             throw new IllegalArgumentException("DataStreamer requires '--dest-client-node-config'.");
 
-        Integer nodeBuf = streamerValue(options.get("--per-node-buffer-size"), "per-node-buffer-size", 1);
-        Integer parallelOps = streamerValue(options.get("--per-node-parallel-operations"), "per-node-parallel-operations", 1);
-        Integer threadBuf = streamerValue(options.get("--per-thread-buffer-size"), "per-thread-buffer-size", 1);
-        Integer timeout = streamerValue(options.get("--timeout"), "timeout", -1);
-        Integer flush = streamerValue(options.get("--auto-flush-frequency"), "auto-flush-frequency", 0);
-
         if (!hasSettings)
             return;
 
@@ -307,53 +322,26 @@ public class IgniteToIgniteMigrationCommandLine {
             if (Boolean.TRUE.equals(options.get("--allow-overwrite")))
                 streamer.allowOverwrite(true);
 
-            if (nodeBuf != null)
-                streamer.perNodeBufferSize(nodeBuf);
+            if (options.get("--per-node-buffer-size") != null)
+                streamer.perNodeBufferSize(options.get("--per-node-buffer-size"));
 
-            if (parallelOps != null)
-                streamer.perNodeParallelOperations(parallelOps);
+            if (options.get("--per-node-parallel-operations") != null)
+                streamer.perNodeParallelOperations(options.get("--per-node-parallel-operations"));
 
-            if (threadBuf != null)
-                streamer.perThreadBufferSize(threadBuf);
+            if (options.get("--per-thread-buffer-size") != null)
+                streamer.perThreadBufferSize(options.get("--per-thread-buffer-size"));
 
-            if (timeout != null)
-                streamer.timeout(timeout);
+            if (options.get("--timeout") != null)
+                streamer.timeout(options.<Integer>get("--timeout"));
 
-            if (flush != null)
-                streamer.autoFlushFrequency(flush);
+            if (options.get("--auto-flush-frequency") != null)
+                streamer.autoFlushFrequency(options.<Integer>get("--auto-flush-frequency"));
         });
-    }
-
-    /** */
-    private static Integer streamerValue(Integer val, String name, int min) {
-        if (val == null)
-            return null;
-
-        if (val < min)
-            throw new IllegalArgumentException("Invalid DataStreamer setting: " + option(name) + '.');
-
-        return val;
     }
 
     /** */
     private static int defaultInt(Integer val, int dfltVal) {
         return val == null ? dfltVal : val;
-    }
-
-    /** */
-    private static boolean bool(String val, String name, boolean dflt) {
-        if (val == null)
-            return dflt;
-
-        if (!"true".equalsIgnoreCase(val) && !"false".equalsIgnoreCase(val))
-            throw new IllegalArgumentException("Expected true or false for " + option(name) + '.');
-
-        return Boolean.parseBoolean(val);
-    }
-
-    /** Formats an option name for an error message. */
-    private static String option(String name) {
-        return "'--" + name + "'";
     }
 
     /** Loads a connection XML context, or returns {@code null} for direct-address/custom endpoints. */
