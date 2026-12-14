@@ -21,11 +21,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
@@ -38,6 +35,7 @@ import org.apache.ignite.configuration.ClientConfiguration;
 import org.apache.ignite.configuration.IgniteConfiguration;
 import org.apache.ignite.internal.commandline.argument.parser.CLIArgument;
 import org.apache.ignite.internal.commandline.argument.parser.CLIArgumentParser;
+import org.apache.ignite.internal.management.api.CommandUtils;
 import org.apache.ignite.internal.util.typedef.X;
 import org.apache.ignite.internal.util.typedef.internal.U;
 import org.apache.ignite.util.migration.category.cache.configuration.CacheMigrationConfiguration;
@@ -53,32 +51,13 @@ import org.springframework.core.io.UrlResource;
 import static org.apache.ignite.internal.IgniteVersionUtils.COPYRIGHT;
 import static org.apache.ignite.internal.IgniteVersionUtils.VER;
 import static org.apache.ignite.internal.commandline.argument.parser.CLIArgument.CLIArgumentBuilder.optionalArgument;
+import static org.apache.ignite.internal.management.api.CommandUtils.toFormattedFieldName;
 import static org.apache.ignite.startup.cmdline.CommandLineStartup.isHelp;
 
 /** Command-line application entry point. */
 public class IgniteToIgniteMigrationCommandLine {
     /** Whether startup banner output is suppressed. */
     private static final boolean QUIET = IgniteSystemProperties.getBoolean(IgniteSystemProperties.IGNITE_QUIET);
-
-    /** Boolean switches. */
-    private static final Set<String> FLAGS = new HashSet<>(Arrays.asList(
-        "no-cache-create", "create-cache-if-not-exists", "no-binary-metadata-create",
-        "no-mappings-create", "skip-expire-time", "skip-cdc-info", "use-data-streamer",
-        "allow-overwrite", "overwrite-data-structures", "skip-cache-config-enrichment"));
-
-    /** Data streamer settings. */
-    private static final Set<String> STREAMER_OPTIONS = new HashSet<>(Arrays.asList(
-        "allow-overwrite", "per-node-buffer-size", "per-node-parallel-operations", "per-thread-buffer-size",
-        "timeout", "auto-flush-frequency"));
-
-    /** Options requiring a value. */
-    private static final Set<String> VALUES = new HashSet<>(Arrays.asList(
-        "src-client-node-config", "src-thin", "src-thin-config", "dest-client-node-config", "dest-thin",
-        "dest-thin-config", "config", "cache-group-names", "batch-size",
-        "read-threads", "write-threads", "read-limit-in-sec", "write-limit-in-sec", "queue-capacity",
-        "cache-config-transformer", "cache-config-transformer-parameters", "destination",
-        "move-data-structures", "per-node-buffer-size", "per-node-parallel-operations", "per-thread-buffer-size",
-        "timeout", "auto-flush-frequency"));
 
     /** @param args Application arguments. */
     public static void main(String[] args) {
@@ -97,12 +76,12 @@ public class IgniteToIgniteMigrationCommandLine {
         }
 
         try {
-            Map<String, String> options = parse(args);
+            MigrationCommandArguments options = parse(args);
 
             IgniteToIgniteMigrationConfiguration cfg = configuration(options);
 
-            if (options.containsKey("config")) {
-                GenericApplicationContext cfgCtx = context(options.get("config"));
+            if (options.config() != null) {
+                GenericApplicationContext cfgCtx = context(options.config());
 
                 try {
                     IgniteToIgniteMigrationConfiguration xmlCfg = bean(
@@ -124,17 +103,17 @@ public class IgniteToIgniteMigrationCommandLine {
                 X.println();
             }
 
-            if (cfg.getCacheData().useDataStreamer() && !options.containsKey("dest-client-node-config"))
+            if (cfg.getCacheData().useDataStreamer() && options.destClientNodeConfig() == null)
                 throw new IllegalArgumentException("DataStreamer requires '--dest-client-node-config'.");
 
             try (GenericApplicationContext srcCtx = connectionContext(options, "src");
                  GenericApplicationContext destCtx = connectionContext(options, "dest")) {
 
-                IgniteConfiguration srcCfg = options.containsKey("src-client-node-config")
+                IgniteConfiguration srcCfg = options.srcClientNodeConfig() != null
                     ? nodeConfiguration(srcCtx, "source")
                     : null;
 
-                IgniteConfiguration destCfg = options.containsKey("dest-client-node-config")
+                IgniteConfiguration destCfg = options.destClientNodeConfig() != null
                     ? nodeConfiguration(destCtx, "destination")
                     : null;
 
@@ -142,7 +121,7 @@ public class IgniteToIgniteMigrationCommandLine {
                     ? thinConfiguration(options, "src", srcCtx)
                     : null;
 
-                ClientConfiguration destClientCfg = destCfg == null && !options.containsKey("destination")
+                ClientConfiguration destClientCfg = destCfg == null && options.destination() == null
                     ? thinConfiguration(options, "dest", destCtx)
                     : null;
 
@@ -179,8 +158,8 @@ public class IgniteToIgniteMigrationCommandLine {
 
                 if (destCfg != null)
                     dest = ThickClientIgniteMigrationEndpoint.create(destCfg);
-                else if (options.containsKey("destination"))
-                    dest = (IgniteMigrationConsumer<?>)Class.forName(options.get("destination"))
+                else if (options.destination() != null)
+                    dest = (IgniteMigrationConsumer<?>)Class.forName(options.destination())
                         .getDeclaredConstructor().newInstance();
                 else
                     dest = ThinClientIgniteMigrationEndpoint.create(destClientCfg);
@@ -200,52 +179,35 @@ public class IgniteToIgniteMigrationCommandLine {
     }
 
     /** */
-    static Map<String, String> parse(String... args) {
+    static MigrationCommandArguments parse(String... args) {
         List<CLIArgument<?>> descriptors = new ArrayList<>();
 
-        for (String name : FLAGS)
-            descriptors.add(optionalArgument("--" + name, Boolean.class).build());
+        Consumer<java.lang.reflect.Field> addArg = fld -> {
+            String name = toFormattedFieldName(fld).toLowerCase(java.util.Locale.ROOT);
 
-        for (String name : VALUES) {
-            descriptors.add(optionalArgument("--" + name, String.class).withValidator((arg, val) -> {
-                if (val.isEmpty())
-                    throw new IllegalArgumentException("Missing value for '" + arg + "'.");
-            }).build());
-        }
+            if (fld.getType() == Boolean.class)
+                descriptors.add(optionalArgument(name, Boolean.class).withDefault((Boolean)null).build());
+            else if (fld.getType() == Integer.class)
+                descriptors.add(optionalArgument(name, Integer.class).build());
+            else {
+                descriptors.add(optionalArgument(name, String.class).withValidator((arg, val) -> {
+                    if (val.isEmpty())
+                        throw new IllegalArgumentException("Missing value for '" + arg + "'.");
+                }).build());
+            }
+        };
+
+        CommandUtils.visitCommandParams(MigrationCommandArguments.class, addArg, addArg,
+            (grp, fields) -> fields.forEach(addArg));
 
         CLIArgumentParser parser = new CLIArgumentParser(Collections.emptyList(), descriptors, null);
 
         parser.parse(Arrays.asList(args).listIterator());
 
-        Map<String, String> res = new LinkedHashMap<>();
+        MigrationCommandArguments res = CommandUtils.argument(MigrationCommandArguments.class, (fld, pos) -> parser.get(pos),
+            fld -> parser.get(toFormattedFieldName(fld).toLowerCase(java.util.Locale.ROOT)));
 
-        for (String name : FLAGS) {
-            if (parser.<Boolean>get("--" + name))
-                res.put(name, "true");
-        }
-
-        for (String name : VALUES) {
-            String val = parser.get("--" + name);
-
-            if (val != null)
-                res.put(name, val);
-        }
-
-        int srcModes = count(res, "src-client-node-config", "src-thin", "src-thin-config");
-
-        if (srcModes != 1) {
-            throw new IllegalArgumentException("Specify exactly one of '--src-client-node-config', '--src-thin' or " +
-                "'--src-thin-config'.");
-        }
-
-        int destModes = count(res, "dest-client-node-config", "dest-thin", "dest-thin-config", "destination");
-
-        if (destModes != 1) {
-            throw new IllegalArgumentException("Specify exactly one of '--dest-client-node-config', '--dest-thin', " +
-                "'--dest-thin-config' and '--destination'.");
-        }
-
-        if (res.containsKey("cache-config-transformer-parameters") && !res.containsKey("cache-config-transformer"))
+        if (res.cacheConfigTransformerParameters() != null && res.cacheConfigTransformer() == null)
             throw new IllegalArgumentException("Transformer parameters require '--cache-config-transformer'.");
 
         configuration(res).validate();
@@ -254,70 +216,68 @@ public class IgniteToIgniteMigrationCommandLine {
     }
 
     /** */
-    static IgniteToIgniteMigrationConfiguration configuration(Map<String, String> options) {
+    static IgniteToIgniteMigrationConfiguration configuration(MigrationCommandArguments options) {
         IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
 
-        mCfg.setNoBinaryMetadataCreate(options.containsKey("no-binary-metadata-create"));
-        mCfg.setNoMappingsCreate(options.containsKey("no-mappings-create"));
+        mCfg.setNoBinaryMetadataCreate(Boolean.TRUE.equals(options.noBinaryMetadataCreate()));
+        mCfg.setNoMappingsCreate(Boolean.TRUE.equals(options.noMappingsCreate()));
 
         CacheMigrationConfiguration cmCfg = mCfg.getCache();
 
-        cmCfg.setCreateCacheIfNotExists(options.containsKey("create-cache-if-not-exists"));
-        cmCfg.setNoCacheCreate(options.containsKey("no-cache-create"));
-        cmCfg.setSkipEnrichment(options.containsKey("skip-cache-config-enrichment"));
+        cmCfg.setCreateCacheIfNotExists(Boolean.TRUE.equals(options.createCacheIfNotExists()));
+        cmCfg.setNoCacheCreate(Boolean.TRUE.equals(options.noCacheCreate()));
+        cmCfg.setSkipEnrichment(Boolean.TRUE.equals(options.skipCacheConfigEnrichment()));
 
-        mCfg.setMoveDataStructures(bool(options, "move-data-structures", true));
-        mCfg.setOverwriteDataStructures(options.containsKey("overwrite-data-structures"));
+        mCfg.setMoveDataStructures(bool(options.moveDataStructures(), "move-data-structures", true));
+        mCfg.setOverwriteDataStructures(Boolean.TRUE.equals(options.overwriteDataStructures()));
 
         CacheDataMigrationConfiguration dataCfg = mCfg.getCacheData();
 
-        dataCfg.setSkipExpireTime(options.containsKey("skip-expire-time"));
-        dataCfg.setSkipConflictVersion(options.containsKey("skip-cdc-info"));
-        dataCfg.setBatchSize(integer(options, "batch-size", CacheDataMigrationConfiguration.DFLT_BATCH_SIZE));
-        dataCfg.setReadLimitInSec(integer(options, "read-limit-in-sec", 0));
-        dataCfg.setWriteLimitInSec(integer(options, "write-limit-in-sec", 0));
-        dataCfg.setQueueCapacity(integer(options, "queue-capacity", CacheDataMigrationConfiguration.DFLT_QUEUE_CAPACITY));
+        dataCfg.setSkipExpireTime(Boolean.TRUE.equals(options.skipExpireTime()));
+        dataCfg.setSkipConflictVersion(Boolean.TRUE.equals(options.skipCdcInfo()));
+        dataCfg.setBatchSize(defaultInt(options.batchSize(), CacheDataMigrationConfiguration.DFLT_BATCH_SIZE));
+        dataCfg.setReadLimitInSec(defaultInt(options.readLimitInSec(), 0));
+        dataCfg.setWriteLimitInSec(defaultInt(options.writeLimitInSec(), 0));
+        dataCfg.setQueueCapacity(defaultInt(options.queueCapacity(), CacheDataMigrationConfiguration.DFLT_QUEUE_CAPACITY));
 
-        if (options.containsKey("read-threads"))
-            dataCfg.setReadThreads(integer(options, "read-threads", 0));
+        if (options.readThreads() != null)
+            dataCfg.setReadThreads(options.readThreads());
 
-        if (options.containsKey("write-threads"))
-            dataCfg.setWriteThreads(integer(options, "write-threads", 0));
+        if (options.writeThreads() != null)
+            dataCfg.setWriteThreads(options.writeThreads());
 
-        if (options.containsKey("cache-group-names"))
-            mCfg.getCache().setCacheGroupNames(Arrays.asList(options.get("cache-group-names").split(",", -1)));
+        if (options.cacheGroupNames() != null)
+            mCfg.getCache().setCacheGroupNames(Arrays.asList(options.cacheGroupNames().split(",", -1)));
 
-        configureDataStreamer(options, mCfg, options.containsKey("config"));
+        configureDataStreamer(options, mCfg, options.config() != null);
 
         return mCfg;
     }
 
     /** */
-    private static void configureDataStreamer(Map<String, String> options, IgniteToIgniteMigrationConfiguration cfg, boolean deferXml) {
-        if (options.containsKey("use-data-streamer"))
+    private static void configureDataStreamer(
+        MigrationCommandArguments options,
+        IgniteToIgniteMigrationConfiguration cfg,
+        boolean deferXml
+    ) {
+        if (Boolean.TRUE.equals(options.useDataStreamer()))
             cfg.getCacheData().setUseDataStreamer(true);
 
-        boolean hasSettings = STREAMER_OPTIONS.stream().anyMatch(options::containsKey);
+        boolean hasSettings = options.allowOverwrite() != null || options.perNodeBufferSize() != null ||
+            options.perNodeParallelOperations() != null || options.perThreadBufferSize() != null || options.timeout() != null ||
+            options.autoFlushFrequency() != null;
 
         if (!cfg.getCacheData().useDataStreamer() && hasSettings && !deferXml)
             throw new IllegalArgumentException("DataStreamer settings require '--use-data-streamer' or XML configuration.");
 
-        if (cfg.getCacheData().useDataStreamer() && !options.containsKey("dest-client-node-config"))
+        if (cfg.getCacheData().useDataStreamer() && options.destClientNodeConfig() == null)
             throw new IllegalArgumentException("DataStreamer requires '--dest-client-node-config'.");
 
-        Map<String, Integer> values = new HashMap<>();
-
-        for (String name : STREAMER_OPTIONS) {
-            if (!"allow-overwrite".equals(name) && options.containsKey(name)) {
-                int val = integer(options, name, 0);
-                int min = "timeout".equals(name) ? -1 : "auto-flush-frequency".equals(name) ? 0 : 1;
-
-                if (val < min)
-                    throw new IllegalArgumentException("Invalid DataStreamer setting: " + option(name) + '.');
-
-                values.put(name, val);
-            }
-        }
+        Integer nodeBuf = streamerValue(options.perNodeBufferSize(), "per-node-buffer-size", 1);
+        Integer parallelOps = streamerValue(options.perNodeParallelOperations(), "per-node-parallel-operations", 1);
+        Integer threadBuf = streamerValue(options.perThreadBufferSize(), "per-thread-buffer-size", 1);
+        Integer timeout = streamerValue(options.timeout(), "timeout", -1);
+        Integer flush = streamerValue(options.autoFlushFrequency(), "auto-flush-frequency", 0);
 
         if (!hasSettings)
             return;
@@ -327,40 +287,44 @@ public class IgniteToIgniteMigrationCommandLine {
         cfg.getCacheData().setDataStreamerConfiguration(streamer -> {
             xmlCfg.accept(streamer);
 
-            if (options.containsKey("allow-overwrite"))
+            if (Boolean.TRUE.equals(options.allowOverwrite()))
                 streamer.allowOverwrite(true);
 
-            if (values.containsKey("per-node-buffer-size"))
-                streamer.perNodeBufferSize(values.get("per-node-buffer-size"));
+            if (nodeBuf != null)
+                streamer.perNodeBufferSize(nodeBuf);
 
-            if (values.containsKey("per-node-parallel-operations"))
-                streamer.perNodeParallelOperations(values.get("per-node-parallel-operations"));
+            if (parallelOps != null)
+                streamer.perNodeParallelOperations(parallelOps);
 
-            if (values.containsKey("per-thread-buffer-size"))
-                streamer.perThreadBufferSize(values.get("per-thread-buffer-size"));
+            if (threadBuf != null)
+                streamer.perThreadBufferSize(threadBuf);
 
-            if (values.containsKey("timeout"))
-                streamer.timeout(values.get("timeout"));
+            if (timeout != null)
+                streamer.timeout(timeout);
 
-            if (values.containsKey("auto-flush-frequency"))
-                streamer.autoFlushFrequency(values.get("auto-flush-frequency"));
+            if (flush != null)
+                streamer.autoFlushFrequency(flush);
         });
     }
 
     /** */
-    private static int integer(Map<String, String> options, String name, int dfltVal) {
-        try {
-            return options.containsKey(name) ? Integer.parseInt(options.get(name)) : dfltVal;
-        }
-        catch (NumberFormatException e) {
-            throw new IllegalArgumentException("Expected an integer for " + option(name) + '.', e);
-        }
+    private static Integer streamerValue(Integer val, String name, int min) {
+        if (val == null)
+            return null;
+
+        if (val < min)
+            throw new IllegalArgumentException("Invalid DataStreamer setting: " + option(name) + '.');
+
+        return val;
     }
 
     /** */
-    private static boolean bool(Map<String, String> options, String name, boolean dflt) {
-        String val = options.get(name);
+    private static int defaultInt(Integer val, int dfltVal) {
+        return val == null ? dfltVal : val;
+    }
 
+    /** */
+    private static boolean bool(String val, String name, boolean dflt) {
         if (val == null)
             return dflt;
 
@@ -370,36 +334,25 @@ public class IgniteToIgniteMigrationCommandLine {
         return Boolean.parseBoolean(val);
     }
 
-    /** Counts selected options. */
-    private static int count(Map<String, String> options, String... names) {
-        int cnt = 0;
-
-        for (String name : names) {
-            if (options.containsKey(name))
-                cnt++;
-        }
-
-        return cnt;
-    }
-
     /** Formats an option name for an error message. */
     private static String option(String name) {
         return "'--" + name + "'";
     }
 
     /** Loads a connection XML context, or returns {@code null} for direct-address/custom endpoints. */
-    private static @Nullable GenericApplicationContext connectionContext(Map<String, String> options, String prefix) throws Exception {
-        String path = options.get(prefix + "-client-node-config");
+    private static @Nullable GenericApplicationContext connectionContext(MigrationCommandArguments options, String prefix)
+        throws Exception {
+        String path = "src".equals(prefix) ? options.srcClientNodeConfig() : options.destClientNodeConfig();
 
         if (path == null)
-            path = options.get(prefix + "-thin-config");
+            path = "src".equals(prefix) ? options.srcThinConfig() : options.destThinConfig();
 
         return path == null ? null : context(path);
     }
 
     /** Creates a thin-client connection configuration from addresses or a Spring XML bean. */
-    static ClientConfiguration thinConfiguration(Map<String, String> options, String prefix, GenericApplicationContext ctx) {
-        String addrsStr = options.get(prefix + "-thin");
+    static ClientConfiguration thinConfiguration(MigrationCommandArguments options, String prefix, GenericApplicationContext ctx) {
+        String addrsStr = "src".equals(prefix) ? options.srcThin() : options.destThin();
 
         if (addrsStr != null) {
             String[] addrs = Arrays.stream(addrsStr.split(",", -1)).map(String::trim).toArray(String[]::new);
@@ -445,19 +398,19 @@ public class IgniteToIgniteMigrationCommandLine {
     /** Configures a cache transformer Function or a destination-aware BiFunction. */
     @SuppressWarnings("unchecked")
     private static void configureCacheConfigurationTransformer(
-        Map<String, String> options,
+        MigrationCommandArguments options,
         IgniteToIgniteMigrationConfiguration cfg,
         IgniteConfiguration destCfg
     ) throws Exception {
-        if (!options.containsKey("cache-config-transformer"))
+        if (options.cacheConfigTransformer() == null)
             return;
 
-        Object transformer = Class.forName(options.get("cache-config-transformer")).getDeclaredConstructor().newInstance();
+        Object transformer = Class.forName(options.cacheConfigTransformer()).getDeclaredConstructor().newInstance();
 
         Map<String, String> params = new HashMap<>();
 
-        if (options.containsKey("cache-config-transformer-parameters")) {
-            for (String param : options.get("cache-config-transformer-parameters").split(",", -1)) {
+        if (options.cacheConfigTransformerParameters() != null) {
+            for (String param : options.cacheConfigTransformerParameters().split(",", -1)) {
                 String[] pair = param.split("=", 2);
 
                 if (pair.length != 2 || pair[0].isEmpty() || params.putIfAbsent(pair[0], pair[1]) != null)
@@ -516,36 +469,36 @@ public class IgniteToIgniteMigrationCommandLine {
      */
     static void merge(
         IgniteToIgniteMigrationConfiguration target,
-        IgniteToIgniteMigrationConfiguration xml, Map<String, String> options
+        IgniteToIgniteMigrationConfiguration xml, MigrationCommandArguments options
     ) {
-        if (!options.containsKey("no-binary-metadata-create"))
+        if (options.noBinaryMetadataCreate() == null)
             target.setNoBinaryMetadataCreate(xml.noBinaryMetadataCreate());
 
-        if (!options.containsKey("no-mappings-create"))
+        if (options.noMappingsCreate() == null)
             target.setNoMappingsCreate(xml.noMappingsCreate());
 
         CacheMigrationConfiguration dstSel = target.getCache();
         CacheMigrationConfiguration srcSel = xml.getCache();
 
-        if (!options.containsKey("no-cache-create"))
+        if (options.noCacheCreate() == null)
             dstSel.setNoCacheCreate(srcSel.noCacheCreate());
 
-        if (!options.containsKey("skip-cache-config-enrichment"))
+        if (options.skipCacheConfigEnrichment() == null)
             dstSel.setSkipEnrichment(srcSel.skipEnrichment());
 
-        if (!options.containsKey("create-cache-if-not-exists"))
+        if (options.createCacheIfNotExists() == null)
             dstSel.setCreateCacheIfNotExists(srcSel.createCacheIfNotExists());
 
-        if (!options.containsKey("move-data-structures"))
+        if (options.moveDataStructures() == null)
             target.setMoveDataStructures(xml.moveDataStructures());
 
-        if (!options.containsKey("overwrite-data-structures"))
+        if (options.overwriteDataStructures() == null)
             target.setOverwriteDataStructures(xml.overwriteDataStructures());
 
-        if (!options.containsKey("cache-group-names"))
+        if (options.cacheGroupNames() == null)
             dstSel.setCacheGroupNames(new ArrayList<>(srcSel.cacheGroupNames()));
 
-        if (!options.containsKey("cache-config-transformer"))
+        if (options.cacheConfigTransformer() == null)
             dstSel.setCacheConfigurationTransformer(srcSel.cacheConfigurationTransformer());
 
         MetastorageMigrationConfiguration dstMeta = target.getMetastorage();
@@ -558,31 +511,31 @@ public class IgniteToIgniteMigrationCommandLine {
         CacheDataMigrationConfiguration dstData = target.getCacheData();
         CacheDataMigrationConfiguration srcData = xml.getCacheData();
 
-        if (!options.containsKey("skip-expire-time"))
+        if (options.skipExpireTime() == null)
             dstData.setSkipExpireTime(srcData.skipExpireTime());
 
-        if (!options.containsKey("skip-cdc-info"))
+        if (options.skipCdcInfo() == null)
             dstData.setSkipConflictVersion(srcData.skipConflictVersion());
 
-        if (!options.containsKey("batch-size"))
+        if (options.batchSize() == null)
             dstData.setBatchSize(srcData.batchSize());
 
-        if (!options.containsKey("read-threads"))
+        if (options.readThreads() == null)
             dstData.setReadThreads(srcData.readThreads());
 
-        if (!options.containsKey("write-threads"))
+        if (options.writeThreads() == null)
             dstData.setWriteThreads(srcData.writeThreads());
 
-        if (!options.containsKey("read-limit-in-sec"))
+        if (options.readLimitInSec() == null)
             dstData.setReadLimitInSec(srcData.readLimitInSec());
 
-        if (!options.containsKey("write-limit-in-sec"))
+        if (options.writeLimitInSec() == null)
             dstData.setWriteLimitInSec(srcData.writeLimitInSec());
 
-        if (!options.containsKey("queue-capacity"))
+        if (options.queueCapacity() == null)
             dstData.setQueueCapacity(srcData.queueCapacity());
 
-        if (!options.containsKey("use-data-streamer"))
+        if (options.useDataStreamer() == null)
             dstData.setUseDataStreamer(srcData.useDataStreamer());
 
         dstData.setDataStreamerConfiguration(srcData.dataStreamerConfiguration());
