@@ -27,8 +27,8 @@ import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.processors.cluster.ClusterIdAndTag;
 import org.apache.ignite.util.migration.AbstractMigrationTest;
 import org.apache.ignite.util.migration.IgniteMigrationCategory;
+import org.apache.ignite.util.migration.IgniteMigrationConfiguration;
 import org.apache.ignite.util.migration.IgniteMigrationConsumer;
-import org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration;
 import org.apache.ignite.util.migration.category.metastorage.MetastorageKeyFilter;
 import org.apache.ignite.util.migration.category.metastorage.MetastorageMigrationConfiguration;
 import org.apache.ignite.util.migration.category.metastorage.MetastorageTransferrer;
@@ -71,7 +71,7 @@ public class MetastorageMigrationTest extends AbstractMigrationTest {
 
         Boolean destBaselineAutoAdjustEnabled = dest.context().distributedMetastorage().read(BASELINE_AUTO_ADJUST_ENABLED_KEY);
 
-        migrate(true, true, new IgniteToIgniteMigrationConfiguration());
+        migrate(true, true, new IgniteMigrationConfiguration());
 
         assertEquals("retained", dest.context().distributedMetastorage().read("migration.first"));
         assertNull(dest.context().distributedMetastorage().read("migration.second"));
@@ -99,7 +99,7 @@ public class MetastorageMigrationTest extends AbstractMigrationTest {
         src.context().distributedMetastorage().write("migration.prefix.entry", "prefix-value");
         src.context().distributedMetastorage().write("migration.other", "not-selected");
 
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         cfg.getMetastorage().setIncludedKeys(List.of("migration.keep", "secret.password", CLUSTER_ID_TAG_KEY));
         cfg.getMetastorage().setIncludedPrefixes(List.of("Config.", "migration.prefix."));
@@ -194,7 +194,7 @@ public class MetastorageMigrationTest extends AbstractMigrationTest {
 
         src.context().distributedMetastorage().write("migration.wildcard", "value");
 
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         cfg.getMetastorage().setIncludedKeys(List.of("*"));
 

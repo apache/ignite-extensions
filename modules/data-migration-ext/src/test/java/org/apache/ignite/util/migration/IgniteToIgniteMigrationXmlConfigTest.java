@@ -148,7 +148,7 @@ public class IgniteToIgniteMigrationXmlConfigTest extends AbstractMigrationTest 
             IgniteToIgniteMigration.start(
                 ThickClientIgniteMigrationEndpoint.create(getConfiguration(SRC + "-reader").setClientMode(true)),
                 ThickClientIgniteMigrationEndpoint.create(getConfiguration(SRC + "-writer").setClientMode(true)),
-                new IgniteToIgniteMigrationConfiguration().logger(log));
+                new IgniteMigrationConfiguration().logger(log));
 
             return null;
         }, IgniteException.class, "Source and destination must be different clusters.");
@@ -165,7 +165,7 @@ public class IgniteToIgniteMigrationXmlConfigTest extends AbstractMigrationTest 
             IgniteToIgniteMigration.start(
                 ThickClientIgniteMigrationEndpoint.create(getConfiguration(SRC + "-reader").setClientMode(true)),
                 ThinClientIgniteMigrationEndpoint.create(new ClientConfiguration().setAddresses(thinAddress(SRC + "-0"))),
-                new IgniteToIgniteMigrationConfiguration().logger(log));
+                new IgniteMigrationConfiguration().logger(log));
 
             return null;
         }, IgniteException.class, "Source and destination must be different clusters.");

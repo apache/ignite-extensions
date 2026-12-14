@@ -64,8 +64,8 @@ import org.apache.ignite.plugin.PluginContext;
 import org.apache.ignite.testframework.GridTestUtils;
 import org.apache.ignite.util.migration.AbstractMigrationTest;
 import org.apache.ignite.util.migration.IgniteMigrationCategory;
+import org.apache.ignite.util.migration.IgniteMigrationConfiguration;
 import org.apache.ignite.util.migration.IgniteMigrationConsumer;
-import org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
@@ -173,7 +173,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
             }
         };
 
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         cfg.getCacheData().setReadThreads(2);
         cfg.getCacheData().setQueueCapacity(1);
@@ -227,7 +227,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
             }
         };
 
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         cfg.getCacheData().setReadThreads(2);
         cfg.getCacheData().setQueueCapacity(1);
@@ -270,7 +270,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         strings.put("first", "hello");
         strings.put("second", "world");
 
-        IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration mCfg = new IgniteMigrationConfiguration();
 
         migrate(srcThick, destThick, mCfg);
 
@@ -313,7 +313,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         for (int i = 0; i < 17; i++)
             sparse.put(i, i * 3);
 
-        IgniteToIgniteMigrationConfiguration migration = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration migration = new IgniteMigrationConfiguration();
 
         migration.getCacheData().setReadThreads(4);
         migration.getCacheData().setWriteThreads(2);
@@ -356,7 +356,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
                 cache.put(i, new CustomData("value-" + i, i, "London"));
         }
 
-        migrate(srcThick, destThick, new IgniteToIgniteMigrationConfiguration());
+        migrate(srcThick, destThick, new IgniteMigrationConfiguration());
 
         for (CacheAtomicityMode mode : CacheAtomicityMode.values()) {
             String name = "records-" + mode;
@@ -413,7 +413,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         for (int key = 0; key < 4; key++)
             cache.put(key, "value-" + key);
 
-        IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration mCfg = new IgniteMigrationConfiguration();
 
         mCfg.getCacheData().setBatchSize(1);
         mCfg.getCacheData().setReadThreads(1);
@@ -446,7 +446,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         for (int key = 0; key < 10; key++)
             cache.put(key, "value-" + key);
 
-        IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration mCfg = new IgniteMigrationConfiguration();
 
         mCfg.getCacheData().setSkipConflictVersion(true);
         mCfg.getCacheData().setSkipExpireTime(true);
@@ -504,7 +504,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
             return true;
         }, null, EVT_CACHE_QUERY_OBJECT_READ);
 
-        IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration mCfg = new IgniteMigrationConfiguration();
 
         mCfg.getCacheData().setSkipConflictVersion(true);
 
@@ -548,7 +548,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
             }
         }
 
-        IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration mCfg = new IgniteMigrationConfiguration();
 
         mCfg.getCacheData().setReadThreads(cacheCnt);
         mCfg.getCacheData().setWriteThreads(cacheCnt);
@@ -581,7 +581,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         sql(src, "CREATE TABLE SQL_CONFIG_TEST (ID INT PRIMARY KEY, VAL VARCHAR) WITH \"BACKUPS=0\"");
         sql(src, "INSERT INTO SQL_CONFIG_TEST VALUES (1, 'one'), (2, 'two')");
 
-        IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration mCfg = new IgniteMigrationConfiguration();
 
         migrate(srcThick, destThick, mCfg);
 
@@ -609,7 +609,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         for (int key = 0; key < 150; key++)
             cache.put(key, "value-" + key);
 
-        IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration mCfg = new IgniteMigrationConfiguration();
 
         mCfg.getCacheData().setUseDataStreamer(true);
         // Thick sources expose expiry, which DataStreamer cannot preserve; thin sources do not expose it.
@@ -629,7 +629,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
             src.createCache(new CacheConfiguration<Integer, String>("streamer-metadata").setGroupName("metadata"))
                 .put(1, "value");
 
-            IgniteToIgniteMigrationConfiguration rejectCfg = new IgniteToIgniteMigrationConfiguration();
+            IgniteMigrationConfiguration rejectCfg = new IgniteMigrationConfiguration();
 
             rejectCfg.getCacheData().setUseDataStreamer(true);
             // Skip expiry so this scenario reaches the conflict-version validation.
@@ -679,7 +679,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
 
         dest.createCache(new CacheConfiguration<>(cacheCfg)).put(1, "previous");
 
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         cfg.getCache().setCreateCacheIfNotExists(true);
         cfg.getCacheData().setUseDataStreamer(true);
@@ -727,7 +727,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         Throwable err = assertThrows(
             log,
             () -> {
-                migrate(srcThick, destThick, new IgniteToIgniteMigrationConfiguration());
+                migrate(srcThick, destThick, new IgniteMigrationConfiguration());
                 return null;
             },
             IgniteException.class,
@@ -750,7 +750,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
 
         src.createCache(new CacheConfiguration<Integer, String>("empty-versions"));
 
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         migrate(true, true, cfg);
 
@@ -778,7 +778,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
             .withExpiryPolicy(CreatedExpiryPolicy.factoryOf(new Duration(TimeUnit.MINUTES, 5)).create())
             .put(1, "value");
 
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         cfg.getCacheData().setUseDataStreamer(true);
         cfg.getCacheData().setSkipConflictVersion(true);
@@ -826,7 +826,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         src.createCache(new CacheConfiguration<Integer, CustomData>("query-entity-cache")
             .setSqlSchema("PUBLIC").setSqlEscapeAll(true).setQueryEntities(List.of(entity))).put(1, val);
 
-        IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration mCfg = new IgniteMigrationConfiguration();
 
         migrate(srcThick, destThick, mCfg);
 
@@ -857,7 +857,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         IgniteCache<Integer, Integer> srcCache = src.createCache(new CacheConfiguration<>("migration-conflict"));
         srcCache.put(1, 1);
 
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         cfg.getCache().setCreateCacheIfNotExists(true);
 

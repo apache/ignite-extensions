@@ -54,11 +54,7 @@ public class IgniteToIgniteMigration {
      * @param to Destination endpoint.
      * @param mCfg Migration configuration.
      */
-    public static void start(
-        IgniteMigrationOrigin<?> from,
-        IgniteMigrationConsumer<?> to,
-        IgniteToIgniteMigrationConfiguration mCfg
-    ) {
+    public static void start(IgniteMigrationOrigin<?> from, IgniteMigrationConsumer<?> to, IgniteMigrationConfiguration mCfg) {
         long start = System.nanoTime();
 
         IgniteLogger log = mCfg.logger();
@@ -115,7 +111,7 @@ public class IgniteToIgniteMigration {
     }
 
     /** Runs the migration with a {@link Ignite} client connection. */
-    private static void runThickSrcPipeline(IgniteMigrationConsumer<?> to, IgniteEx src, IgniteToIgniteMigrationConfiguration mCfg) {
+    private static void runThickSrcPipeline(IgniteMigrationConsumer<?> to, IgniteEx src, IgniteMigrationConfiguration mCfg) {
         IgniteLogger log = mCfg.logger();
 
         if (!mCfg.noBinaryMetadataCreate() && supports(to, IgniteMigrationCategory.BINARY_METADATA, log))
@@ -222,11 +218,7 @@ public class IgniteToIgniteMigration {
     }
 
     /** Runs the categories that can operate with a thin source connection. */
-    private static void runThinSrcPipeline(
-        IgniteMigrationConsumer<?> to,
-        IgniteClient src,
-        IgniteToIgniteMigrationConfiguration mCfg
-    ) {
+    private static void runThinSrcPipeline(IgniteMigrationConsumer<?> to, IgniteClient src, IgniteMigrationConfiguration mCfg) {
         IgniteLogger log = mCfg.logger();
 
         log.warning("Thin-client mode transfers binary metadata known to the thin source and Java mappings whose " +

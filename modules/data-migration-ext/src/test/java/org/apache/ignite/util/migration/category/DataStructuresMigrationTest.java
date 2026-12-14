@@ -40,7 +40,7 @@ import org.apache.ignite.plugin.CachePluginContext;
 import org.apache.ignite.plugin.CachePluginProvider;
 import org.apache.ignite.testframework.GridTestUtils;
 import org.apache.ignite.util.migration.AbstractMigrationTest;
-import org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration;
+import org.apache.ignite.util.migration.IgniteMigrationConfiguration;
 import org.junit.Test;
 
 import static org.apache.ignite.testframework.GridTestUtils.assertThrows;
@@ -59,7 +59,7 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
 
         GridCacheVersion srcVer = cacheVersion(src, "user-cache", 1);
 
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         assertFalse(cfg.getCacheData().skipConflictVersion());
 
@@ -102,7 +102,7 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
 
         src.atomicLong("counter", 42, true);
 
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         cfg.getCache().setNoCacheCreate(true);
         cfg.getCache().setCacheGroupNames(List.of("unrelated-user-group"));
@@ -124,7 +124,7 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
         src.atomicLong("source", 42, true);
         dest.atomicLong("destination", 99, true);
 
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         cfg.getCache().setNoCacheCreate(true);
         cfg.getCache().setCacheGroupNames(List.of("unrelated-user-group"));
@@ -146,7 +146,7 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
         src.createCache(new CacheConfiguration<Integer, String>("user-cache")).put(1, "source");
         dest.createCache(new CacheConfiguration<Integer, String>("user-cache")).put(1, "destination");
 
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         cfg.getCache().setCreateCacheIfNotExists(true);
 
@@ -196,7 +196,7 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
         src.<String>set("shared", new CollectionConfiguration()).add("source");
         dest.<String>queue("shared", 10, new CollectionConfiguration()).add("destination");
 
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         cfg.setOverwriteDataStructures(true);
 
@@ -224,7 +224,7 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
             dest.<String>set("shared", ccfg).add("destination");
         }
 
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         assertThrows(log, () -> {
             migrate(true, true, cfg);
@@ -280,7 +280,7 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
 
         src.createCache(new CacheConfiguration<Integer, String>("user-cache")).put(1, "value");
 
-        IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration mCfg = new IgniteMigrationConfiguration();
 
         mCfg.getCacheData().setSkipConflictVersion(true);
 
@@ -301,7 +301,7 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
 
         lock.lock();
 
-        IgniteToIgniteMigrationConfiguration lockCfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration lockCfg = new IgniteMigrationConfiguration();
         lockCfg.getCacheData().setSkipConflictVersion(true);
 
         migrate(true, true, lockCfg);
@@ -339,7 +339,7 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
         queue.add("first");
         queue.add("second");
 
-        IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration mCfg = new IgniteMigrationConfiguration();
 
         mCfg.getCacheData().setSkipConflictVersion(!streamer);
         mCfg.getCacheData().setSkipExpireTime(true);

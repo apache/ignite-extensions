@@ -59,9 +59,9 @@ import org.apache.ignite.testframework.ListeningTestLogger;
 import org.apache.ignite.testframework.LogListener;
 import org.apache.ignite.util.migration.AbstractMigrationTest;
 import org.apache.ignite.util.migration.IgniteMigrationCategory;
+import org.apache.ignite.util.migration.IgniteMigrationConfiguration;
 import org.apache.ignite.util.migration.IgniteMigrationConsumer;
 import org.apache.ignite.util.migration.IgniteToIgniteMigration;
-import org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration;
 import org.apache.ignite.util.migration.category.metastorage.MetastorageMigrationConfiguration;
 import org.apache.ignite.util.migration.category.metastorage.SqlViewsTransferrer;
 import org.junit.Assume;
@@ -110,7 +110,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
         src.createCache(srcCfg);
 
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         AtomicInteger transformed = new AtomicInteger();
 
@@ -163,7 +163,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
         src.createCache(srcCfg).put(1, "value");
 
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         cfg.getCache().setSkipEnrichment(true);
         cfg.getCacheData().setSkipConflictVersion(true);
@@ -207,7 +207,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
             }
         });
 
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         cfg.getCacheData().setSkipConflictVersion(true);
 
@@ -262,7 +262,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
         src.createCache(new CacheConfiguration<Integer, String>("selected").setGroupName("included")).put(1, "source");
         dest.createCache(new CacheConfiguration<Integer, String>("selected")).put(3, "retain");
 
-        IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration mCfg = new IgniteMigrationConfiguration();
         mCfg.getCache().setCacheGroupNames(List.of("included"));
 
         assertThrows(
@@ -282,7 +282,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
         assertThrows(
             log,
             () -> {
-                migrate(srcThick, destThick, new IgniteToIgniteMigrationConfiguration());
+                migrate(srcThick, destThick, new IgniteMigrationConfiguration());
 
                 return null;
             },
@@ -306,7 +306,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
         assertNull(dest.binary().type(CustomData.class.getName()));
 
-        IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration mCfg = new IgniteMigrationConfiguration();
 
         mCfg.getCache().setCacheGroupNames(List.of("included", "standalone"));
 
@@ -357,7 +357,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
         src.createCache(srcCfg);
 
-        migrate(srcThick, destThick, new IgniteToIgniteMigrationConfiguration());
+        migrate(srcThick, destThick, new IgniteMigrationConfiguration());
 
         CacheConfiguration<?, ?> destCfg = dest.cache("full-config").getConfiguration(CacheConfiguration.class);
 
@@ -412,7 +412,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
             .setBackups(0)).put(1, "value");
 
         AtomicInteger cacheSelections = new AtomicInteger();
-        IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration mCfg = new IgniteMigrationConfiguration();
 
         mCfg.getCache().setCacheConfigurationTransformer(cfg -> {
             cacheSelections.incrementAndGet();
@@ -465,7 +465,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
         assertTrue(srcExpiry.getExpiryForCreation().isEternal());
 
-        IgniteToIgniteMigrationConfiguration mCfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration mCfg = new IgniteMigrationConfiguration();
 
         mCfg.getCacheData().setSkipExpireTime(true);
         mCfg.getCacheData().setSkipConflictVersion(true);
@@ -502,7 +502,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
         dest.createCache(new CacheConfiguration<Integer, String>("existing")).put(2, "retained");
 
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         cfg.getCache().setNoCacheCreate(true);
 
@@ -524,7 +524,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
         src.createCache(new CacheConfiguration<Integer, String>("missing")).put(1, "value");
 
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         cfg.getCache().setNoCacheCreate(true);
 
@@ -553,7 +553,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
         src.createCache(new CacheConfiguration<Integer, String>("existing")).put(1, "source");
         dest.createCache(new CacheConfiguration<Integer, String>("existing")).put(2, "retained");
 
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         cfg.getCache().setCreateCacheIfNotExists(true);
 
@@ -571,7 +571,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
         src.createCache(new CacheConfiguration<Integer, String>("first")).put(1, "first");
         src.createCache(new CacheConfiguration<Integer, String>("second")).put(2, "second");
 
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         cfg.getCache().setCacheConfigurationTransformer(cache -> cache.setName("duplicate"));
 
@@ -638,7 +638,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
         sql(src, "CREATE VIEW API_VIEW AS SELECT _KEY, _VAL FROM API_TABLE");
 
-        IgniteToIgniteMigrationConfiguration sqlCfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration sqlCfg = new IgniteMigrationConfiguration();
 
         migrate(true, true, sqlCfg);
 
@@ -674,7 +674,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
         sql(src, "CREATE TABLE SQL_CREATED (ID INT PRIMARY KEY, VAL INT)");
 
-        migrate(true, true, new IgniteToIgniteMigrationConfiguration());
+        migrate(true, true, new IgniteMigrationConfiguration());
 
         assertFalse(sqlCreated(src, "query-entity-cache"));
         assertFalse(sqlCreated(dest, "query-entity-cache"));
@@ -704,7 +704,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
         sql(src, "CREATE VIEW INCLUDED_VIEW AS SELECT ID, VAL FROM INCLUDED");
         sql(src, "INSERT INTO INCLUDED VALUES (1, 'value')");
 
-        IgniteToIgniteMigrationConfiguration ps = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration ps = new IgniteMigrationConfiguration();
 
         ps.getCache().setCacheGroupNames(List.of("selected"));
 
@@ -735,7 +735,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
         sql(src, "CREATE VIEW INCLUDED_VIEW AS SELECT ID, VAL FROM INCLUDED");
         sql(src, "CREATE VIEW EXCLUDED_VIEW AS SELECT ID FROM EXCLUDED");
 
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         cfg.getCache().setCacheGroupNames(List.of("selected"));
 
@@ -756,7 +756,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
         sql(src, "CREATE TABLE ORPHANED (ID INT PRIMARY KEY, VAL VARCHAR) WITH \"CACHE_GROUP=selected\"");
         sql(src, "CREATE VIEW ORPHANED_VIEW AS SELECT ID FROM ORPHANED");
 
-        IgniteToIgniteMigrationConfiguration os = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration os = new IgniteMigrationConfiguration();
 
         os.getCache().setCacheGroupNames(List.of("empty-group"));
 
@@ -841,7 +841,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
         sql(dest, "INSERT INTO DEST_TABLE VALUES (42, 1)");
         sql(dest, "CREATE VIEW EXISTING_VIEW AS SELECT ID FROM DEST_TABLE");
 
-        migrate(true, true, new IgniteToIgniteMigrationConfiguration());
+        migrate(true, true, new IgniteMigrationConfiguration());
 
         assertEquals(List.of(List.of(42)), sql(dest, "SELECT * FROM EXISTING_VIEW"));
         assertEquals(List.of(List.of(1, 7)), sql(dest, "SELECT ID, VAL FROM SOURCE_TABLE"));

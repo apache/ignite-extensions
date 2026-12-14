@@ -35,7 +35,6 @@ import org.apache.ignite.util.migration.endpoint.ThickClientIgniteMigrationEndpo
 import org.junit.Test;
 import org.springframework.context.support.GenericApplicationContext;
 
-import static org.apache.ignite.util.migration.IgniteToIgniteMigrationCommandLine.configuration;
 import static org.apache.ignite.util.migration.IgniteToIgniteMigrationCommandLine.context;
 import static org.apache.ignite.util.migration.IgniteToIgniteMigrationCommandLine.parse;
 import static org.junit.Assert.assertThrows;
@@ -88,15 +87,15 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         assertThrows(IllegalArgumentException.class, () -> parse(
             "--src-thin", "127.0.0.1:10800", "--dest-client-node-config", "dest.xml",
             "--dest-thin", "127.0.0.1:10801"));
-        assertThrows(IllegalArgumentException.class, () -> parse(
-            "--src-thin", "127.0.0.1:10800", "--dest-thin", "127.0.0.1:10801", "--use-data-streamer"));
+        assertThrows(IllegalArgumentException.class, () -> configuration(parse(
+            "--src-thin", "127.0.0.1:10800", "--dest-thin", "127.0.0.1:10801", "--use-data-streamer")));
     }
 
     /** DataStreamer requires a thick-client destination, including when the thin configuration is loaded from XML. */
     @Test
     public void testDataStreamerRequiresThickDestination() {
-        IllegalArgumentException err = assertThrows(IllegalArgumentException.class, () -> parse(
-            "--src-thin", "127.0.0.1:10800", "--dest-thin-config", "destination.xml", "--use-data-streamer"));
+        IllegalArgumentException err = assertThrows(IllegalArgumentException.class, () -> configuration(parse(
+            "--src-thin", "127.0.0.1:10800", "--dest-thin-config", "destination.xml", "--use-data-streamer")));
 
         assertEquals("DataStreamer requires '--dest-client-node-config'.", err.getMessage());
     }
@@ -111,7 +110,7 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
     /** Cache definitions expose cache-specific filter and configuration transformer settings. */
     @Test
     public void testCacheConfigurationSettings() {
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         assertNotNull(cfg.getCache().cacheConfigurationTransformer());
     }
@@ -122,7 +121,7 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         CLIArgumentParser options = parse("--src-client-node-config", "src.xml",
             "--dest-client-node-config", "dest.xml");
 
-        IgniteToIgniteMigrationConfiguration cfg = IgniteToIgniteMigrationCommandLine.configuration(options);
+        IgniteMigrationConfiguration cfg = configuration(options);
 
         assertEquals(1, cfg.getCacheData().batchSize());
         assertEquals(1, cfg.getCacheData().readThreads());
@@ -131,24 +130,24 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         assertFalse(cfg.getCache().noCacheCreate());
         assertEquals(CacheDataMigrationConfiguration.DFLT_QUEUE_CAPACITY, cfg.getCacheData().queueCapacity());
 
-        IgniteToIgniteMigrationConfiguration skipMetadata = IgniteToIgniteMigrationCommandLine.configuration(parse(
+        IgniteMigrationConfiguration skipMetadata = configuration(parse(
             "--src-thin", "127.0.0.1:10800", "--dest-thin", "127.0.0.1:10801",
             "--skip-expire-time", "--skip-cdc-info"));
 
         assertTrue(skipMetadata.getCacheData().skipExpireTime());
         assertTrue(skipMetadata.getCacheData().skipConflictVersion());
 
-        IgniteToIgniteMigrationConfiguration overwriteStructures = configuration(parse(
+        IgniteMigrationConfiguration overwriteStructures = configuration(parse(
             "--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml", "--overwrite-data-structures"));
 
         assertTrue(overwriteStructures.overwriteDataStructures());
 
-        IgniteToIgniteMigrationConfiguration noCreate = configuration(parse(
+        IgniteMigrationConfiguration noCreate = configuration(parse(
             "--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml", "--no-cache-create"));
 
         assertTrue(noCreate.getCache().noCacheCreate());
 
-        IgniteToIgniteMigrationConfiguration skipEnrichment = configuration(parse(
+        IgniteMigrationConfiguration skipEnrichment = configuration(parse(
             "--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml", "--skip-cache-config-enrichment"));
 
         assertTrue(skipEnrichment.getCache().skipEnrichment());
@@ -159,7 +158,7 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         assertNotNull(thinOptions.get("--src-thin"));
         assertEquals("dest-thin.xml", thinOptions.get("--dest-thin-config"));
 
-        IgniteToIgniteMigrationConfiguration explicit = configuration(parse(
+        IgniteMigrationConfiguration explicit = configuration(parse(
             "--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml", "--read-threads", "3"));
 
         assertEquals(3, explicit.getCacheData().readThreads());
@@ -172,25 +171,21 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
             "--dest-client-node-config", "dest.xml", "--config", "migration/migration-cfg.xml",
             "--batch-size", "512", "--read-threads", "2");
 
-        IgniteToIgniteMigrationConfiguration cfg = configuration(options);
-
         try (GenericApplicationContext ctx = context("migration/migration-cfg.xml")) {
-            Map<String, IgniteToIgniteMigrationConfiguration> beans =
-                ctx.getBeansOfType(IgniteToIgniteMigrationConfiguration.class);
-
-            IgniteToIgniteMigrationConfiguration xmlCfg = beans.values().iterator().next();
+            IgniteMigrationConfiguration xmlCfg = ctx.getBean(IgniteMigrationConfiguration.class);
 
             xmlCfg.getCache().setSkipEnrichment(true);
 
             Function<CacheConfiguration<?, ?>, CacheConfiguration<?, ?>> transformer = Function.identity();
             xmlCfg.getCache().setCacheConfigurationTransformer(transformer);
 
-            IgniteToIgniteMigrationCommandLine.merge(cfg, xmlCfg, options);
+            IgniteMigrationConfiguration cfg = IgniteToIgniteMigrationCommandLine.configuration(options, xmlCfg);
 
             assertFalse(cfg.moveDataStructures());
             assertTrue(cfg.getCache().skipEnrichment());
 
             assertTrue(cfg.getCacheData().skipConflictVersion());
+            assertEquals(512, cfg.getCacheData().batchSize());
             assertEquals(2, cfg.getCacheData().readThreads());
             assertEquals(8, cfg.getCacheData().writeThreads());
             assertEquals(128, cfg.getCacheData().queueCapacity());
@@ -202,27 +197,20 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
             assertSame(transformer, cfg.getCache().cacheConfigurationTransformer());
         }
 
-        // CLI-specified value takes precedence
-        assertEquals(512, cfg.getCacheData().batchSize());
-
         CLIArgumentParser noCreateOptions = parse("--src-thin", "localhost:10800",
             "--dest-thin", "localhost:10801", "--no-cache-create");
-        IgniteToIgniteMigrationConfiguration noCreateCfg = configuration(noCreateOptions);
-        IgniteToIgniteMigrationConfiguration xmlCfg = new IgniteToIgniteMigrationConfiguration();
 
-        IgniteToIgniteMigrationCommandLine.merge(noCreateCfg, xmlCfg, noCreateOptions);
-
-        assertTrue(noCreateCfg.getCache().noCacheCreate());
+        assertTrue(configuration(noCreateOptions).getCache().noCacheCreate());
 
         CLIArgumentParser moveOptions = parse("--src-thin", "localhost:10800",
             "--dest-thin", "localhost:10801", "--move-data-structures", "true");
 
-        IgniteToIgniteMigrationConfiguration moveCfg = configuration(moveOptions);
+        IgniteMigrationConfiguration xmlCfg = new IgniteMigrationConfiguration();
 
         xmlCfg.setMoveDataStructures(false);
         xmlCfg.setOverwriteDataStructures(true);
 
-        IgniteToIgniteMigrationCommandLine.merge(moveCfg, xmlCfg, moveOptions);
+        IgniteMigrationConfiguration moveCfg = IgniteToIgniteMigrationCommandLine.configuration(moveOptions, xmlCfg);
 
         assertTrue(moveCfg.moveDataStructures());
         assertTrue(moveCfg.overwriteDataStructures());
@@ -238,7 +226,8 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         for (boolean cliEnables : List.of(false, true)) {
             List<String> args = new ArrayList<>(DEFAULT_CONNECTION_ARGS);
 
-            args.addAll(List.of("--config", "migration/migration-cfg.xml", "--per-node-buffer-size", "7", "--timeout", "5000"));
+            args.addAll(List.of("--config", "migration/migration-cfg.xml", "--per-node-buffer-size", "7", "--timeout", "5000",
+                "--per-node-parallel-operations", "3", "--per-thread-buffer-size", "5", "--auto-flush-frequency", "200"));
 
             if (cliEnables) {
                 args.add("--use-data-streamer");
@@ -247,8 +236,7 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
 
             CLIArgumentParser options = parse(args.toArray(new String[0]));
 
-            IgniteToIgniteMigrationConfiguration cfg = configuration(options);
-            IgniteToIgniteMigrationConfiguration xmlCfg = new IgniteToIgniteMigrationConfiguration();
+            IgniteMigrationConfiguration xmlCfg = new IgniteMigrationConfiguration();
 
             xmlCfg.getCacheData().setUseDataStreamer(!cliEnables);
 
@@ -258,7 +246,7 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
                 streamer.perNodeBufferSize(33);
             });
 
-            IgniteToIgniteMigrationCommandLine.merge(cfg, xmlCfg, options);
+            IgniteMigrationConfiguration cfg = IgniteToIgniteMigrationCommandLine.configuration(options, xmlCfg);
 
             assertTrue(cfg.getCacheData().useDataStreamer());
 
@@ -266,7 +254,11 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
                 cfg.getCacheData().dataStreamerConfiguration().accept(streamer);
 
                 assertEquals(7, streamer.perNodeBufferSize());
+                assertEquals(3, streamer.perNodeParallelOperations());
+                assertEquals(5, streamer.perThreadBufferSize());
                 assertEquals(5000, streamer.timeout());
+                assertEquals(200, streamer.autoFlushFrequency());
+                assertTrue(streamer.allowOverwrite());
                 assertTrue(streamer.keepBinary());
 
                 streamer.addData(cliEnables ? 1 : 0, "value");
@@ -278,8 +270,7 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         CLIArgumentParser opts = parse("--src-thin", "src:10800", "--dest-client-node-config", "dest.xml",
             "--config", "migration/migration-cfg.xml", "--timeout", "5000");
 
-        assertThrows(IllegalArgumentException.class, () -> IgniteToIgniteMigrationCommandLine.merge(
-            configuration(opts), new IgniteToIgniteMigrationConfiguration(), opts));
+        assertThrows(IllegalArgumentException.class, () -> configuration(opts));
     }
 
     /** Streamer settings can be supplied through CLI when the XML enables streaming. */
@@ -390,13 +381,18 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         assertEquals("value", dest.cache("custom-destination").get(1));
     }
 
+    /** Applies the command line to the migration defaults. */
+    private static IgniteMigrationConfiguration configuration(CLIArgumentParser options) {
+        return IgniteToIgniteMigrationCommandLine.configuration(options, new IgniteMigrationConfiguration());
+    }
+
     /** */
     private static void invalid(String msg, String... args) {
         List<String> all = new ArrayList<>(DEFAULT_CONNECTION_ARGS);
 
         all.addAll(Arrays.asList(args));
 
-        IllegalArgumentException err = assertThrows(IllegalArgumentException.class, () -> parse(all.toArray(new String[0])));
+        IllegalArgumentException err = assertThrows(IllegalArgumentException.class, () -> configuration(parse(all.toArray(new String[0]))));
 
         assertTrue(err.getMessage(), err.getMessage().contains(msg));
     }

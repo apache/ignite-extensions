@@ -26,7 +26,7 @@ import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.configuration.ClientConfiguration;
 import org.apache.ignite.lang.IgniteCallable;
 import org.apache.ignite.util.migration.AbstractMigrationTest;
-import org.apache.ignite.util.migration.IgniteToIgniteMigrationConfiguration;
+import org.apache.ignite.util.migration.IgniteMigrationConfiguration;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
@@ -78,7 +78,7 @@ public class TypesMigrationTest extends AbstractMigrationTest {
         src.createCache(new CacheConfiguration<Integer, CustomData>("skip-metadata"))
             .put(1, new CustomData("payload", 1, "city"));
 
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         cfg.setNoBinaryMetadataCreate(true);
         cfg.setNoMappingsCreate(true);
@@ -103,7 +103,7 @@ public class TypesMigrationTest extends AbstractMigrationTest {
             client.<Integer, OtherData>cache(OTHER_CACHE).put(1, OTHER_DATA);
         }
 
-        migrate(srcThick, destThick, new IgniteToIgniteMigrationConfiguration());
+        migrate(srcThick, destThick, new IgniteMigrationConfiguration());
 
         assertMigratedCache(KNOWN_CACHE, KNOWN_DATA);
         assertMigratedCache(OTHER_CACHE, OTHER_DATA);

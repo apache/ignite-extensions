@@ -282,7 +282,7 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
     }
 
     /** Runs migration through a configured thick/thin endpoint pair. */
-    protected void migrate(boolean srcThick, boolean destThick, IgniteToIgniteMigrationConfiguration cfg) throws Exception {
+    protected void migrate(boolean srcThick, boolean destThick, IgniteMigrationConfiguration cfg) throws Exception {
         migrate(srcThick, destinationEndpoint(destThick), cfg);
     }
 
@@ -290,7 +290,7 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
     protected void migrate(
         boolean srcThick,
         IgniteMigrationConsumer<?> dest,
-        IgniteToIgniteMigrationConfiguration cfg
+        IgniteMigrationConfiguration cfg
     ) throws Exception {
         IgniteMigrationOrigin<?> src = sourceEndpoint(srcThick);
 

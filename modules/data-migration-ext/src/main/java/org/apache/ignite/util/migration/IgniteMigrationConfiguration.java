@@ -24,7 +24,7 @@ import org.apache.ignite.util.migration.category.cache.data.CacheDataMigrationCo
 import org.apache.ignite.util.migration.category.metastorage.MetastorageMigrationConfiguration;
 
 /** The migration settings. Aggregates shared settings and per-category sub-configurations. */
-public class IgniteToIgniteMigrationConfiguration {
+public class IgniteMigrationConfiguration {
     /** Cache configurations migration settings. */
     private final CacheMigrationConfiguration cache = new CacheMigrationConfiguration();
 
@@ -101,7 +101,7 @@ public class IgniteToIgniteMigrationConfiguration {
      * @param log Logger.
      * @return Migration configuration.
      */
-    public IgniteToIgniteMigrationConfiguration logger(IgniteLogger log) {
+    public IgniteMigrationConfiguration logger(IgniteLogger log) {
         this.log = log;
 
         return this;

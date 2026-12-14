@@ -279,8 +279,8 @@ public class TopologyChangeMigrationTest extends AbstractMigrationTest {
     }
 
     /** Starts a migration with enough throttling. */
-    private static IgniteToIgniteMigrationConfiguration throttledMigration(int limit) {
-        IgniteToIgniteMigrationConfiguration cfg = new IgniteToIgniteMigrationConfiguration();
+    private static IgniteMigrationConfiguration throttledMigration(int limit) {
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
         cfg.getCacheData().setReadThreads(1);
         cfg.getCacheData().setWriteThreads(1);
@@ -295,7 +295,7 @@ public class TopologyChangeMigrationTest extends AbstractMigrationTest {
     }
 
     /** Starts a migration in a worker thread. */
-    private IgniteInternalFuture<?> startMigration(IgniteToIgniteMigrationConfiguration cfg) {
+    private IgniteInternalFuture<?> startMigration(IgniteMigrationConfiguration cfg) {
         return GridTestUtils.runAsync(() -> {
             migrate(true, true, cfg);
 
