@@ -23,17 +23,12 @@ import org.apache.ignite.IgniteLock;
 import org.apache.ignite.IgniteQueue;
 import org.apache.ignite.IgniteSemaphore;
 import org.apache.ignite.IgniteSet;
-import org.apache.ignite.Ignition;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.configuration.CollectionConfiguration;
-import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.processors.cache.CacheConflictResolutionManager;
 import org.apache.ignite.internal.processors.cache.CacheType;
 import org.apache.ignite.internal.processors.cache.DynamicCacheDescriptor;
-import org.apache.ignite.internal.processors.cache.GridCacheContext;
-import org.apache.ignite.internal.processors.cache.persistence.CacheDataRow;
 import org.apache.ignite.internal.processors.cache.version.GridCacheVersion;
-import org.apache.ignite.lang.IgniteCallable;
 import org.apache.ignite.plugin.AbstractCachePluginProvider;
 import org.apache.ignite.plugin.AbstractTestPluginProvider;
 import org.apache.ignite.plugin.CachePluginContext;
@@ -57,7 +52,7 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
         src.createCache(new CacheConfiguration<Integer, String>("user-cache")).put(1, "value");
         src.atomicLong("counter", 42, true);
 
-        GridCacheVersion srcVer = cacheVersion(src, "user-cache", 1);
+        GridCacheVersion srcVer = row(src, "user-cache", 1).get2();
 
         IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
@@ -66,7 +61,7 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
         migrate(true, true, cfg);
 
         assertEquals("value", dest.cache("user-cache").get(1));
-        assertEquals(srcVer, cacheVersion(dest, "user-cache", 1));
+        assertEquals(srcVer, row(dest, "user-cache", 1).get2());
         assertTrue(dest.cachex("user-cache").context().conflictNeedResolve());
         assertEquals(42, dest.atomicLong("counter", 0, false).get());
 
@@ -371,26 +366,6 @@ public class DataStructuresMigrationTest extends AbstractMigrationTest {
         assertTrue(dest.set("set", null).contains("item"));
         assertEquals("first", dest.queue("queue", 0, null).poll());
         assertEquals("second", dest.queue("queue", 0, null).poll());
-    }
-
-    /** Reads the conflict version from the primary server. */
-    private static GridCacheVersion cacheVersion(IgniteEx node, String cacheName, Object key) {
-        IgniteCallable<GridCacheVersion> readVer = () -> {
-            GridCacheContext<?, ?> ctx = ((IgniteEx)Ignition.localIgnite()).cachex(cacheName).context();
-
-            ctx.shared().database().checkpointReadLock();
-
-            try {
-                CacheDataRow row = ctx.offheap().read(ctx, ctx.toCacheKeyObject(key));
-
-                return row.version().conflictVersion();
-            }
-            finally {
-                ctx.shared().database().checkpointReadUnlock();
-            }
-        };
-
-        return node.compute(node.cluster().forNode(node.affinity(cacheName).mapKeyToNode(key))).call(readVer);
     }
 
     /** Installs conflict resolution only on the user cache, as in a CDC configuration. */

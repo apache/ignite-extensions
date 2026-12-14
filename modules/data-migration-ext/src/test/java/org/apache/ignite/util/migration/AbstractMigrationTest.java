@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
 import org.apache.ignite.Ignition;
+import org.apache.ignite.cache.query.SqlFieldsQuery;
 import org.apache.ignite.configuration.ClientConfiguration;
 import org.apache.ignite.configuration.ClientConnectorConfiguration;
 import org.apache.ignite.configuration.DataRegionConfiguration;
@@ -36,11 +37,15 @@ import org.apache.ignite.configuration.IgniteConfiguration;
 import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.processors.cache.CacheConflictResolutionManager;
 import org.apache.ignite.internal.processors.cache.CacheObjectValueContext;
+import org.apache.ignite.internal.processors.cache.GridCacheContext;
 import org.apache.ignite.internal.processors.cache.GridCacheManagerAdapter;
+import org.apache.ignite.internal.processors.cache.persistence.CacheDataRow;
 import org.apache.ignite.internal.processors.cache.version.CacheVersionConflictResolver;
+import org.apache.ignite.internal.processors.cache.version.GridCacheVersion;
 import org.apache.ignite.internal.processors.cache.version.GridCacheVersionConflictContext;
 import org.apache.ignite.internal.processors.cache.version.GridCacheVersionedEntryEx;
 import org.apache.ignite.internal.util.GridJavaProcess;
+import org.apache.ignite.internal.util.typedef.T2;
 import org.apache.ignite.internal.util.typedef.internal.U;
 import org.apache.ignite.lang.IgniteCallable;
 import org.apache.ignite.plugin.AbstractTestPluginProvider;
@@ -225,7 +230,7 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
     private void startServerProcess(String name) throws Exception {
         IgniteConfiguration cfg = getConfiguration(name);
 
-        int clientPort = (name.startsWith(DEST) ? DEST_CLIENT_PORT : SRC_CLIENT_PORT) + (name.endsWith("-1") ? 1 : 0);
+        int clientPort = cfg.getClientConnectorConfiguration().getPort();
 
         String cfgFile = IgniteNodeRunner.storeToFile(cfg, false);
 
@@ -234,23 +239,14 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
         jvmArgs.add("-cp");
         String clsPath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
 
-        if (name.startsWith(SRC) && sourceServerClassPath() != null)
-            clsPath += java.io.File.pathSeparator + sourceServerClassPath();
+        String extra = name.startsWith(SRC) ? sourceServerClassPath() : null;
+
+        if (extra != null)
+            clsPath += java.io.File.pathSeparator + extra;
 
         jvmArgs.add(clsPath);
 
-        GridJavaProcess proc = GridJavaProcess.exec(
-            IgniteNodeRunner.class.getName(),
-            cfgFile,
-            log,
-            log::info,
-            null,
-            null,
-            jvmArgs,
-            null
-        );
-
-        serverProcesses.add(proc);
+        serverProcesses.add(GridJavaProcess.exec(IgniteNodeRunner.class.getName(), cfgFile, log, log::info, null, null, jvmArgs, null));
 
         assertTrue("Server did not start [name=" + name + ", port=" + clientPort + ']', GridTestUtils.waitForCondition(() -> {
             try (Socket ignored = new Socket(LOOPBACK_HOST, clientPort)) {
@@ -287,14 +283,31 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
     }
 
     /** Runs migration from the configured source endpoint to the supplied destination. */
-    protected void migrate(
-        boolean srcThick,
-        IgniteMigrationConsumer<?> dest,
-        IgniteMigrationConfiguration cfg
-    ) throws Exception {
-        IgniteMigrationOrigin<?> src = sourceEndpoint(srcThick);
+    protected void migrate(boolean srcThick, IgniteMigrationConsumer<?> dest, IgniteMigrationConfiguration cfg) throws Exception {
+        IgniteToIgniteMigration.start(sourceEndpoint(srcThick), dest, cfg.logger(log));
+    }
 
-        IgniteToIgniteMigration.start(src, dest, cfg.logger(log));
+    /** Executes SQL against the PUBLIC schema. */
+    protected static List<List<?>> sql(IgniteEx node, String sql) {
+        return node.context().query().querySqlFields(new SqlFieldsQuery(sql).setSchema("PUBLIC"), false).getAll();
+    }
+
+    /** Reads expiration and conflict version on the primary server under the checkpoint lock. */
+    protected static T2<Long, GridCacheVersion> row(IgniteEx node, String name, Object key) {
+        return node.compute().affinityCall(name, key, () -> {
+            GridCacheContext<?, ?> ctx = ((IgniteEx)Ignition.localIgnite()).cachex(name).context();
+
+            ctx.shared().database().checkpointReadLock();
+
+            try {
+                CacheDataRow row = ctx.offheap().read(ctx, ctx.toCacheKeyObject(key));
+
+                return new T2<>(row.expireTime(), row.version().conflictVersion());
+            }
+            finally {
+                ctx.shared().database().checkpointReadUnlock();
+            }
+        });
     }
 
     /** Thin-client listener address for the named test cluster. */
@@ -305,15 +318,13 @@ public abstract class AbstractMigrationTest extends GridCommonAbstractTest {
             return LOOPBACK_HOST + ':' + (base + (nodeName.endsWith("-1") ? 1 : 0));
         }
 
-        IgniteEx server = grid(nodeName);
-        
-        return LOOPBACK_HOST + ':' + server.context().clientListener().port();
+        return LOOPBACK_HOST + ':' + grid(nodeName).context().clientListener().port();
     }
 
     /** Accepts records while retaining their versions, as a conflict-enabled destination does. */
     protected static class TestConflictResolver<K, V> extends GridCacheManagerAdapter<K, V>
         implements CacheConflictResolutionManager<K, V>, CacheVersionConflictResolver {
-        /** */
+        /** Public for test plugins in other packages. */
         public TestConflictResolver() {
             // No-op.
         }

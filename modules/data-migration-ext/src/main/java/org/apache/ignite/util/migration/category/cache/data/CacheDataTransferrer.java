@@ -26,8 +26,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import org.apache.ignite.IgniteCheckedException;
 import org.apache.ignite.IgniteException;
 import org.apache.ignite.IgniteLogger;
@@ -35,6 +35,7 @@ import org.apache.ignite.cache.affinity.Affinity;
 import org.apache.ignite.cache.query.QueryCursor;
 import org.apache.ignite.cluster.ClusterNode;
 import org.apache.ignite.internal.IgniteEx;
+import org.apache.ignite.internal.IgniteInterruptedCheckedException;
 import org.apache.ignite.internal.processors.cache.CacheType;
 import org.apache.ignite.internal.processors.cache.GridCacheContext;
 import org.apache.ignite.internal.processors.cache.QueryCursorImpl;
@@ -93,93 +94,41 @@ public class CacheDataTransferrer extends AbstractCacheDataTransferrer<IgniteEx>
     }
 
     /** {@inheritDoc} */
-    @Override void beforeTransfer(IgniteMigrationConsumer<?> dest) {
-        partitionTasks = new PartitionTaskScheduler(origin, cacheNameMap.keySet());
+    @Override protected void beforeTransfer(IgniteMigrationConsumer<?> dest) {
+        partitionTasks = new PartitionTaskScheduler(origin, sourceCacheNames());
 
-        info("Prepared source partition scans [partitions=" + partitionTasks.taskCnt + ", caches=" +
-            cacheNameMap.size() + "].");
+        info("Prepared source partition scans [partitions=" + partitionTasks.taskCnt + ", caches=" + sourceCacheNames().size() + "].");
     }
 
     /** {@inheritDoc} */
-    @Override void submitReadTasks(ExecutorService exec, int readThreads, IgniteMigrationConsumer<?> dest) {
-        for (int i = 0; i < readThreads; i++)
-            submitWorker(exec, this::read);
-    }
+    @Override void read(IgniteMigrationConsumer<?> dest) throws InterruptedException, IgniteInterruptedCheckedException {
+        Map<String, CacheMigrationBatch> pending = new LinkedHashMap<>();
+        T2<String, Integer> task;
 
-    /** Reads source partitions and queues cache batches for writing. */
-    private Void read() throws InterruptedException {
-        try {
-            T2<String, Integer> task;
-            Map<String, CacheMigrationBatch> pendingBatches = new LinkedHashMap<>();
+        while ((task = partitionTasks.poll()) != null) {
+            if (Thread.currentThread().isInterrupted())
+                throw new InterruptedException();
 
-            while ((task = partitionTasks.poll()) != null) {
-                if (Thread.currentThread().isInterrupted())
-                    throw new InterruptedException();
+            String cache = task.get1();
+            CacheMigrationBatch batch = pending.remove(cache);
 
-                String cache = task.get1();
+            if (batch == null)
+                batch = newBatch(cache);
 
-                CacheMigrationBatch batch = pendingBatches.remove(cache);
+            batch = readEntries(readCursor(origin, cache, task.get2(), configuration().skipExpireTime()), batch, Function.identity());
 
-                if (batch == null)
-                    batch = new CacheMigrationBatch(cacheNameMap.get(cache), mCfg.batchSize());
+            if (completed.incrementAndGet() == partitionTasks.taskCnt)
+                info("Finished source partition scans [partitions=" + partitionTasks.taskCnt + ", entries=" + entriesRead() + "].");
 
-                batch = readPartition(cache, task.get2(), batch);
+            if (!batch.isEmpty())
+                pending.put(cache, batch);
 
-                if (!batch.isEmpty())
-                    pendingBatches.put(cache, batch);
-
-                if (pendingBatches.size() > MAX_PENDING_CACHE_BATCHES_PER_READER) {
-                    Map.Entry<String, CacheMigrationBatch> eldest = pendingBatches.entrySet().iterator().next();
-
-                    batches.put(eldest.getValue());
-
-                    pendingBatches.remove(eldest.getKey());
-                }
-            }
-
-            for (CacheMigrationBatch batch : pendingBatches.values())
-                batches.put(batch);
-
-            return null;
-        }
-        finally {
-            readers.decrementAndGet();
-        }
-    }
-
-    /** */
-    private CacheMigrationBatch readPartition(
-        String cache,
-        int part,
-        CacheMigrationBatch batch
-    ) throws InterruptedException {
-        QueryCursor<CacheMigrationEntry> cursor = readCursor(origin, cache, part, mCfg.skipExpireTime());
-
-        cursors.add(cursor);
-
-        try (cursor) {
-            for (CacheMigrationEntry item : cursor) {
-                if (Thread.currentThread().isInterrupted())
-                    throw new InterruptedException();
-
-                if (item == null)
-                    continue;
-
-                acquireReadPermit();
-
-                read.incrementAndGet();
-
-                batch = addBatchEntry(batch, item);
-            }
-        }
-        finally {
-            cursors.remove(cursor);
+            if (pending.size() > MAX_PENDING_CACHE_BATCHES_PER_READER)
+                enqueue(pending.remove(pending.keySet().iterator().next()));
         }
 
-        if (completed.incrementAndGet() == partitionTasks.taskCnt)
-            info("Finished source partition scans [partitions=" + partitionTasks.taskCnt + ", entries=" + read.get() + "].");
-
-        return batch;
+        for (CacheMigrationBatch batch : pending.values())
+            enqueue(batch);
     }
 
     /**
@@ -192,12 +141,7 @@ public class CacheDataTransferrer extends AbstractCacheDataTransferrer<IgniteEx>
      * @return Partition scan cursor.
      */
     @SuppressWarnings("unchecked")
-    protected static QueryCursor<CacheMigrationEntry> readCursor(
-        IgniteEx ig,
-        String cache,
-        int part,
-        boolean skipExpireTime
-    ) {
+    protected static QueryCursor<CacheMigrationEntry> readCursor(IgniteEx ig, String cache, int part, boolean skipExpireTime) {
         // Ensures the source cache is open and started before scanning it.
         try {
             ig.context().cache().getOrStartCache(cache);

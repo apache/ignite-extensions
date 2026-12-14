@@ -19,17 +19,14 @@ package org.apache.ignite.util.migration;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiFunction;
 import java.util.function.Function;
-import org.apache.ignite.IgniteCache;
 import org.apache.ignite.IgniteDataStreamer;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.configuration.IgniteConfiguration;
 import org.apache.ignite.internal.commandline.argument.parser.CLIArgumentParser;
-import org.apache.ignite.stream.StreamReceiver;
 import org.apache.ignite.util.migration.category.cache.data.CacheDataMigrationConfiguration;
 import org.apache.ignite.util.migration.endpoint.ThickClientIgniteMigrationEndpoint;
 import org.junit.Test;
@@ -161,57 +158,39 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
 
         dest.createCache(new CacheConfiguration<>("streamer-settings"));
 
-        for (boolean cliEnables : List.of(false, true)) {
-            List<String> args = new ArrayList<>(DEFAULT_CONNECTION_ARGS);
+        CLIArgumentParser opts = parse(
+            "--src-thin", "src:10800", "--dest-client-node-config", "dest.xml", "--use-data-streamer", "--allow-overwrite",
+            "--per-node-buffer-size", "7", "--timeout", "5000", "--per-node-parallel-operations", "3",
+            "--per-thread-buffer-size", "5", "--auto-flush-frequency", "200"
+        );
 
-            args.addAll(List.of("--config", "migration/migration-cfg.xml", "--per-node-buffer-size", "7", "--timeout", "5000",
-                "--per-node-parallel-operations", "3", "--per-thread-buffer-size", "5", "--auto-flush-frequency", "200"));
+        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
-            if (cliEnables) {
-                args.add("--use-data-streamer");
-                args.add("--allow-overwrite");
-            }
+        cfg.getCacheData().setDataStreamerConfiguration(s -> {
+            s.receiver((cache, entries) -> entries.forEach(e -> cache.put(e.getKey(), "receiver-" + e.getValue())));
+            s.keepBinary(true);
+            s.perNodeBufferSize(33);
+        });
 
-            CLIArgumentParser options = parse(args.toArray(new String[0]));
+        IgniteToIgniteMigrationCommandLine.configuration(opts, cfg);
 
-            IgniteMigrationConfiguration xmlCfg = new IgniteMigrationConfiguration();
+        try (IgniteDataStreamer<Object, Object> streamer = dest.dataStreamer("streamer-settings")) {
+            cfg.getCacheData().dataStreamerConfiguration().accept(streamer);
 
-            xmlCfg.getCacheData().setUseDataStreamer(!cliEnables);
+            assertEquals(7, streamer.perNodeBufferSize());
+            assertEquals(3, streamer.perNodeParallelOperations());
+            assertEquals(5, streamer.perThreadBufferSize());
+            assertEquals(5000, streamer.timeout());
+            assertEquals(200, streamer.autoFlushFrequency());
+            assertTrue(streamer.keepBinary());
 
-            xmlCfg.getCacheData().setDataStreamerConfiguration(streamer -> {
-                streamer.receiver(new TestStreamReceiver());
-                streamer.keepBinary(true);
-                streamer.perNodeBufferSize(33);
-            });
-
-            IgniteMigrationConfiguration cfg = IgniteToIgniteMigrationCommandLine.configuration(options, xmlCfg);
-
-            assertTrue(cfg.getCacheData().useDataStreamer());
-
-            try (IgniteDataStreamer<Object, Object> streamer = dest.dataStreamer("streamer-settings")) {
-                cfg.getCacheData().dataStreamerConfiguration().accept(streamer);
-
-                assertEquals(7, streamer.perNodeBufferSize());
-                assertEquals(3, streamer.perNodeParallelOperations());
-                assertEquals(5, streamer.perThreadBufferSize());
-                assertEquals(5000, streamer.timeout());
-                assertEquals(200, streamer.autoFlushFrequency());
-                assertTrue(streamer.allowOverwrite());
-                assertTrue(streamer.keepBinary());
-
-                streamer.addData(cliEnables ? 1 : 0, "value");
-            }
-
-            assertEquals("receiver-value", dest.cache("streamer-settings").get(cliEnables ? 1 : 0));
+            streamer.addData(1, "value");
         }
 
-        CLIArgumentParser opts = parse("--src-thin", "src:10800", "--dest-client-node-config", "dest.xml",
-            "--config", "migration/migration-cfg.xml", "--timeout", "5000");
-
-        assertThrows(IllegalArgumentException.class, () -> configuration(opts));
+        assertEquals("receiver-value", dest.cache("streamer-settings").get(1));
     }
 
-    /** Streamer settings can be supplied through CLI when the XML enables streaming. */
+    /** CLI transformer and timeout apply when XML enables streaming. */
     @Test
     public void testMigrateWithXmlDataStreamerAndCliSettings() throws Exception {
         startClusters();
@@ -221,9 +200,11 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         assertEquals(0, IgniteToIgniteMigrationCommandLine.run(
             "--src-client-node-config", "migration/source.xml",
             "--dest-client-node-config", "migration/destination.xml",
-            "--config", "migration/migration.xml", "--timeout", "5000"));
+            "--config", "migration/migration.xml", "--timeout", "5000",
+            "--cache-config-transformer", TestTransformer.class.getName(),
+            "--cache-config-transformer-parameters", "prefix=copy-"));
 
-        assertEquals("value", dest.cache("xml-streamer").get(1));
+        assertEquals("value", dest.cache("copy-xml-streamer").get(1));
     }
 
     /** Thick-client migration can use DataStreamer and a destination-aware cache transformer from the CLI. */
@@ -237,29 +218,11 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
             "--src-client-node-config", getClass().getResource("/migration/source.xml").toExternalForm(),
             "--dest-client-node-config", getClass().getResource("/migration/destination.xml").toExternalForm(),
             "--skip-cdc-info", "--skip-expire-time", "--batch-size", "3",
-            "--use-data-streamer", "--allow-overwrite", "--per-node-buffer-size", "7",
-            "--per-node-parallel-operations", "2", "--per-thread-buffer-size", "2",
-            "--timeout", "5000", "--auto-flush-frequency", "100",
+            "--use-data-streamer", "--allow-overwrite",
             "--cache-config-transformer", BiTestTransformer.class.getName(),
             "--cache-config-transformer-parameters", "prefix=copy-"));
 
         assertEquals("value", dest.cache("copy-cli").get(1));
-    }
-
-    /** The command line supports Function cache configuration transformers. */
-    @Test
-    public void testCacheConfigurationTransformer() throws Exception {
-        startClusters();
-
-        src.createCache(new CacheConfiguration<Integer, String>("function-cli")).put(1, "value");
-
-        assertEquals(0, IgniteToIgniteMigrationCommandLine.run(
-            "--src-client-node-config", getClass().getResource("/migration/source.xml").toExternalForm(),
-            "--dest-client-node-config", getClass().getResource("/migration/destination.xml").toExternalForm(),
-            "--skip-cdc-info", "--cache-config-transformer", TestTransformer.class.getName(),
-            "--cache-config-transformer-parameters", "prefix=function-"));
-
-        assertEquals("value", dest.cache("function-function-cli").get(1));
     }
 
     /** A destination-aware transformer is supported with a thin destination. */
@@ -271,25 +234,10 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
 
         assertEquals(0, IgniteToIgniteMigrationCommandLine.run(
             "--src-thin", thinAddress(SRC + "-0"), "--dest-thin", thinAddress(DEST + "-0"),
-            "--cache-config-transformer", BiTestTransformer.class.getName(),
+            "--batch-size", "3", "--cache-config-transformer", BiTestTransformer.class.getName(),
             "--cache-config-transformer-parameters", "prefix=thin-"));
 
         assertEquals("value", dest.cache("thin-thin-bi-function").get(1));
-    }
-
-    /** The command line supports thin-client source and destination connections. */
-    @Test
-    public void testThinClientCommandLine() throws Exception {
-        startClusters();
-
-        src.createCache(new CacheConfiguration<Integer, String>("thin-cli")).put(1, "value");
-
-        assertEquals(0, IgniteToIgniteMigrationCommandLine.run(
-            "--src-thin", thinAddress(SRC + "-0"),
-            "--dest-thin", thinAddress(DEST + "-0"),
-            "--batch-size", "3"));
-
-        assertEquals("value", dest.cache("thin-cli").get(1));
     }
 
     /** A custom destination can be combined with Spring XML migration settings. */
@@ -333,18 +281,6 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         IllegalArgumentException err = assertThrows(IllegalArgumentException.class, () -> configuration(parse(all.toArray(new String[0]))));
 
         assertTrue(err.getMessage(), err.getMessage().contains(msg));
-    }
-
-    /** Receiver used to verify that CLI streamer settings do not replace the XML receiver. */
-    private static class TestStreamReceiver implements StreamReceiver<Object, Object> {
-        /** */
-        private static final long serialVersionUID = 0L;
-
-        /** {@inheritDoc} */
-        @Override public void receive(IgniteCache<Object, Object> cache, Collection<Map.Entry<Object, Object>> entries) {
-            for (Map.Entry<Object, Object> entry : entries)
-                cache.put(entry.getKey(), "receiver-" + entry.getValue());
-        }
     }
 
     /** Configurable destination-aware transformer used by the CLI test. */

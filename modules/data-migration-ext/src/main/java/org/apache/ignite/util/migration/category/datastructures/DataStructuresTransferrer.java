@@ -21,9 +21,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import org.apache.ignite.IgniteCheckedException;
-import org.apache.ignite.IgniteDataStreamer;
 import org.apache.ignite.IgniteException;
 import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.cache.query.QueryCursor;
@@ -112,18 +110,14 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
             }
         }
 
-        List<Collection<?>> collections = DataTransferrer.prepareExistingStructures(origin, dst, srcCaches, overwrite, log);
-
+        toClear = DataTransferrer.prepareExistingStructures(origin, dst, srcCaches, overwrite, log);
         caches = srcCaches;
-        toClear = collections;
     }
 
     /** Transfers backing-cache entries using the source cache names. */
     @Override protected void doTransfer(IgniteMigrationConsumer<?> dest) {
-        IgniteEx dst = (IgniteEx)dest.origin();
-
         if (caches == null)
-            prepare(dst);
+            prepare((IgniteEx)dest.origin());
 
         for (CacheConfigurationMigrationEntity cache : caches) {
             if (noCacheCreate)
@@ -145,76 +139,15 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
         if (mCfg.useDataStreamer() && overwrite) {
             dataCfg = new CacheDataMigrationConfiguration(mCfg);
 
-            dataCfg.setDataStreamerConfiguration(streamer -> {
-                mCfg.dataStreamerConfiguration().accept(streamer);
-
+            dataCfg.setDataStreamerConfiguration(mCfg.dataStreamerConfiguration().andThen(streamer -> {
                 if (!streamer.allowOverwrite()) {
                     throw new IgniteException("Overwriting data structures with DataStreamer requires '--allow-overwrite' " +
                         "or an overwrite-capable receiver.");
                 }
-            });
+            }));
         }
 
-        Map<String, IgniteDataStreamer<Object, Object>> streamers = new HashMap<>();
-
-        boolean success = false;
-
-        try {
-            if (mCfg.useDataStreamer() && !toClear.isEmpty()) {
-                for (CacheConfigurationMigrationEntity cache : caches) {
-                    String name = cache.configuration().getName();
-
-                    IgniteDataStreamer<Object, Object> streamer = dst.dataStreamer(name);
-
-                    streamers.put(name, streamer);
-
-                    streamer.skipStore(true);
-
-                    dataCfg.dataStreamerConfiguration().accept(streamer);
-                }
-            }
-
-            if (!toClear.isEmpty())
-                log.warning("Clearing existing destination collections before transferring data structures " +
-                    "[count=" + toClear.size() + "].");
-
-            toClear.forEach(Collection::clear);
-
-            new DataTransferrer(origin, log, dataCfg, caches, streamers).transfer(dest);
-
-            success = true;
-        }
-        finally {
-            IgniteException closeErr = null;
-
-            for (IgniteDataStreamer<Object, Object> streamer : streamers.values()) {
-                try {
-                    streamer.close(!success);
-                }
-                catch (Exception e) {
-                    if (!success)
-                        log.warning("Failed to cancel DataStreamer after migration failure.", e);
-                    else if (closeErr == null)
-                        closeErr = new IgniteException("Failed to flush DataStreamer migration buffers.", e);
-                    else
-                        closeErr.addSuppressed(e);
-                }
-            }
-
-            if (closeErr != null)
-                throw closeErr;
-        }
-    }
-
-    /** Fails when a named data structure is already present on the destination. */
-    private static void validateExistingStructure(IgniteInternalCache<Object, Object> destCache, CacheMigrationEntry entry) {
-        Object key = entry.key();
-
-        if ((key instanceof GridCacheInternalKey || key instanceof GridCacheQueueHeaderKey || key instanceof GridCacheSetHeaderKey)
-            && destCache.containsKey(key)) {
-            throw new IgniteException("Destination data structure already exists [cache='" + destCache.name() +
-                "', key=" + key + "]. Use '--overwrite-data-structures' to overwrite it.");
-        }
+        new DataTransferrer(dataCfg).transfer(dest);
     }
 
     /** Rebases cluster timestamps without transferring source node or thread ownership. */
@@ -224,11 +157,7 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
         Object val = entry.value();
 
         if (val instanceof GridCacheCountDownLatchValue latch) {
-            GridCacheCountDownLatchValue res = new GridCacheCountDownLatchValue(
-                latch.initialCount(),
-                latch.autoDelete(),
-                gridStartTime
-            );
+            var res = new GridCacheCountDownLatchValue(latch.initialCount(), latch.autoDelete(), gridStartTime);
 
             res.set(latch.get());
 
@@ -253,34 +182,26 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
     }
 
     /** Transfers entries using the shared cache-data reader and writer pipeline. */
-    private static final class DataTransferrer extends CacheDataTransferrer {
-        /** Streamers configured before clearing destination collections. */
-        private final Map<String, IgniteDataStreamer<Object, Object>> streamers;
-
-        /**
-         * @param src Connected thick source.
-         * @param log Logger.
-         * @param cfg Data transfer settings.
-         * @param caches Selected data-structure backing caches.
-         */
-        private DataTransferrer(
-            IgniteEx src,
-            IgniteLogger log,
-            CacheDataMigrationConfiguration cfg,
-            List<CacheConfigurationMigrationEntity> caches,
-            Map<String, IgniteDataStreamer<Object, Object>> streamers
-        ) {
-            super(src, log, cfg, caches, CacheType.DATA_STRUCTURES);
-
-            this.streamers = streamers;
+    private final class DataTransferrer extends CacheDataTransferrer {
+        /** @param cfg Data transfer settings. */
+        private DataTransferrer(CacheDataMigrationConfiguration cfg) {
+            super(DataStructuresTransferrer.this.origin, DataStructuresTransferrer.this.log, cfg, caches, CacheType.DATA_STRUCTURES);
         }
 
-        /** {@inheritDoc} */
-        @Override protected synchronized IgniteDataStreamer<Object, Object> streamer(IgniteEx dest, String name) {
-            if (streamers.isEmpty())
-                return super.streamer(dest, name);
+        /** Validate every streamer before clearing any existing collection. */
+        @Override protected void beforeTransfer(IgniteMigrationConsumer<?> dest) {
+            super.beforeTransfer(dest);
 
-            return streamers.get(name);
+            if (toClear.isEmpty())
+                return;
+
+            if (DataStructuresTransferrer.this.mCfg.useDataStreamer()) {
+                for (CacheConfigurationMigrationEntity cache : caches)
+                    streamer((IgniteEx)dest.origin(), cache.configuration().getName());
+            }
+
+            log.warning("Clearing existing destination collections before transferring data structures [count=" + toClear.size() + "].");
+            toClear.forEach(Collection::clear);
         }
 
         /** Checks named entries and collects existing collections to clear before transfer. */
@@ -317,32 +238,32 @@ public class DataStructuresTransferrer extends AbstractCategoryTransferrer<Ignit
                                     key instanceof GridCacheSetHeaderKey))
                                     continue;
 
-                                if (!overwrite)
-                                    validateExistingStructure(dstCache, entry);
-                                else if (dstCache.containsKey(key)) {
-                                    if (log.isInfoEnabled()) {
-                                        log.info("Existing destination data structure selected for overwrite [cache='" + name +
-                                            "', key=" + key + "].");
-                                    }
+                                if (!dstCache.containsKey(key))
+                                    continue;
 
-                                    if (entry.key() instanceof GridCacheInternalKey &&
-                                        entry.value() instanceof AtomicDataStructureValue srcVal) {
-                                        Object dstVal = dstCache.get(entry.key());
-
-                                        if (!(dstVal instanceof AtomicDataStructureValue) ||
-                                            srcVal.type() != ((AtomicDataStructureValue)dstVal).type()) {
-                                            throw new IgniteException("Cannot overwrite a data structure with a different type " +
-                                                "[cache='" + name + "', key=" + entry.key() + "].");
-                                        }
-                                    }
-
-                                    String grp = dstCache.context().group().name();
-
-                                    if (key instanceof GridCacheSetHeaderKey setKey)
-                                        toClear.add(dst.context().dataStructures().set(setKey.name(), grp, null));
-                                    else if (key instanceof GridCacheQueueHeaderKey queueKey)
-                                        toClear.add(dst.context().dataStructures().queue(queueKey.queueName(), grp, 0, null));
+                                if (!overwrite) {
+                                    throw new IgniteException("Destination data structure already exists [cache='" + name +
+                                        "', key=" + key + "]. Use '--overwrite-data-structures' to overwrite it.");
                                 }
+
+                                if (log.isInfoEnabled()) {
+                                    log.info("Existing destination data structure selected for overwrite [cache='" + name +
+                                        "', key=" + key + "].");
+                                }
+
+                                if (key instanceof GridCacheInternalKey && entry.value() instanceof AtomicDataStructureValue srcVal) {
+                                    if (!(dstCache.get(key) instanceof AtomicDataStructureValue dstVal) || srcVal.type() != dstVal.type()) {
+                                        throw new IgniteException("Cannot overwrite a data structure with a different type " +
+                                            "[cache='" + name + "', key=" + key + "].");
+                                    }
+                                }
+
+                                String grp = dstCache.context().group().name();
+
+                                if (key instanceof GridCacheSetHeaderKey setKey)
+                                    toClear.add(dst.context().dataStructures().set(setKey.name(), grp, null));
+                                else if (key instanceof GridCacheQueueHeaderKey queueKey)
+                                    toClear.add(dst.context().dataStructures().queue(queueKey.queueName(), grp, 0, null));
                             }
                         }
                     }

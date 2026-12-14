@@ -26,7 +26,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.cache.Cache;
 import org.apache.ignite.IgniteException;
@@ -37,6 +36,7 @@ import org.apache.ignite.cache.query.QueryCursor;
 import org.apache.ignite.cache.query.ScanQuery;
 import org.apache.ignite.client.ClientAffinityConfiguration;
 import org.apache.ignite.client.IgniteClient;
+import org.apache.ignite.internal.IgniteInterruptedCheckedException;
 import org.apache.ignite.internal.binary.BinaryObjectEx;
 import org.apache.ignite.internal.binary.BinaryTypeImpl;
 import org.apache.ignite.internal.processors.cache.CacheType;
@@ -100,13 +100,13 @@ public class ThinClientCacheDataTransferrer extends AbstractCacheDataTransferrer
     }
 
     /** {@inheritDoc} */
-    @Override void beforeTransfer(IgniteMigrationConsumer<?> dest) {
+    @Override protected void beforeTransfer(IgniteMigrationConsumer<?> dest) {
         log.warning("Thin client source scans do not expose entry versions or expiry timestamps; source entry metadata " +
             "cannot be preserved.");
 
-        List<T2<String, Integer>> caches = new ArrayList<>(cacheNameMap.size());
+        List<T2<String, Integer>> caches = new ArrayList<>(sourceCacheNames().size());
 
-        for (String cache : cacheNameMap.keySet()) {
+        for (String cache : sourceCacheNames()) {
             ClientAffinityConfiguration aff = origin.cache(cache).getConfiguration().getAffinityConfiguration();
 
             int parts = aff == null ? -1 : aff.getPartitions();
@@ -120,49 +120,33 @@ public class ThinClientCacheDataTransferrer extends AbstractCacheDataTransferrer
         scanScheduler = new ThinScanTaskScheduler(caches);
 
         info("Prepared thin-client scan tasks [tasks=" + scanScheduler.taskCount() + ", configuredReaders=" +
-            mCfg.readThreads() + "].");
+            configuration().readThreads() + "].");
     }
 
     /** {@inheritDoc} */
-    @Override void submitReadTasks(ExecutorService exec, int readThreads, IgniteMigrationConsumer<?> dest) {
-        for (int i = 0; i < readThreads; i++)
-            submitWorker(exec, () -> read(dest));
-    }
+    @Override void read(IgniteMigrationConsumer<?> dest) throws InterruptedException, IgniteInterruptedCheckedException {
+        Set<Object> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        CacheMigrationBatch batch = null;
+        String batchCache = null;
+        T2<String, Integer> task;
 
-    /** Reads assigned caches into the bounded writer queue. */
-    private Void read(IgniteMigrationConsumer<?> dest) throws InterruptedException {
-        try {
-            T2<String, Integer> task;
-            CacheMigrationBatch batch = null;
-            String batchCache = null;
-            Set<Object> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        while ((task = scanScheduler.poll()) != null) {
+            if (Thread.currentThread().isInterrupted())
+                throw new InterruptedException();
 
-            while ((task = scanScheduler.poll()) != null) {
-                if (Thread.currentThread().isInterrupted())
-                    throw new InterruptedException();
+            String cache = task.get1();
 
-                String cache = task.get1();
+            if (!cache.equals(batchCache)) {
+                enqueue(batch);
 
-                if (!cache.equals(batchCache)) {
-                    if (batch != null && !batch.isEmpty())
-                        batches.put(batch);
-
-                    batch = new CacheMigrationBatch(cacheNameMap.get(cache), mCfg.batchSize());
-
-                    batchCache = cache;
-                }
-
-                batch = readCache(cache, task.get2(), dest, batch, visited);
+                batch = newBatch(cache);
+                batchCache = cache;
             }
 
-            if (batch != null && !batch.isEmpty())
-                batches.put(batch);
+            batch = readCache(cache, task.get2(), dest, batch, visited);
+        }
 
-            return null;
-        }
-        finally {
-            readers.decrementAndGet();
-        }
+        enqueue(batch);
     }
 
     /** {@inheritDoc} */
@@ -177,47 +161,30 @@ public class ThinClientCacheDataTransferrer extends AbstractCacheDataTransferrer
         IgniteMigrationConsumer<?> dest,
         CacheMigrationBatch batch,
         Set<Object> visited
-    ) throws InterruptedException {
+    ) throws InterruptedException, IgniteInterruptedCheckedException {
         ScanQuery<Object, Object> qry = new ScanQuery<>();
 
         if (part >= 0)
             qry.setPartition(part);
 
-        QueryCursor<?> cursor = origin.cache(srcCache).withKeepBinary().query(qry);
+        QueryCursor<Cache.Entry<Object, Object>> cursor = origin.cache(srcCache).withKeepBinary().query(qry);
 
-        cursors.add(cursor);
-
-        try (QueryCursor<?> ignored = cursor) {
-            for (Object rawEntry : cursor) {
-                if (Thread.currentThread().isInterrupted())
-                    throw new InterruptedException();
-
-                @SuppressWarnings("unchecked")
-                Cache.Entry<Object, Object> cacheEntry = (Cache.Entry<Object, Object>)rawEntry;
-
-                acquireReadPermit();
-
-                CacheMigrationEntry item = new CacheMigrationEntry(cacheEntry.getKey(), cacheEntry.getValue(), null, null);
-
-                read.incrementAndGet();
-
+        try {
+            batch = readEntries(cursor, batch, entry -> {
                 visited.clear();
 
-                registerBinaryValue(dest, item.key(), visited);
-                registerBinaryValue(dest, item.value(), visited);
+                registerBinaryValue(dest, entry.getKey(), visited);
+                registerBinaryValue(dest, entry.getValue(), visited);
 
-                batch = addBatchEntry(batch, item);
-            }
+                return new CacheMigrationEntry(entry.getKey(), entry.getValue(), null, null);
+            });
         }
         catch (IgniteException e) {
             throw new IgniteException("Failed to scan source cache [cache='" + srcCache + "', partition=" + part + "].", e);
         }
-        finally {
-            cursors.remove(cursor);
-        }
 
         if (completedTasks.incrementAndGet() == scanScheduler.taskCount())
-            info("Finished source caches scans [tasks=" + scanScheduler.taskCount() + ", entries=" + read.get() + "].");
+            info("Finished source caches scans [tasks=" + scanScheduler.taskCount() + ", entries=" + entriesRead() + "].");
 
         return batch;
     }

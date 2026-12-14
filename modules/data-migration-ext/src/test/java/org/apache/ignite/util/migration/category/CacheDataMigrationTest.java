@@ -41,18 +41,14 @@ import org.apache.ignite.cache.QueryEntity;
 import org.apache.ignite.cache.QueryIndex;
 import org.apache.ignite.cache.QueryIndexType;
 import org.apache.ignite.cache.affinity.rendezvous.RendezvousAffinityFunction;
-import org.apache.ignite.cache.query.SqlFieldsQuery;
 import org.apache.ignite.cluster.ClusterNode;
 import org.apache.ignite.cluster.ClusterState;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.configuration.IgniteConfiguration;
 import org.apache.ignite.events.CacheQueryReadEvent;
-import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.processors.cache.CacheConflictResolutionManager;
 import org.apache.ignite.internal.processors.cache.CacheObjectValueContext;
-import org.apache.ignite.internal.processors.cache.GridCacheContext;
 import org.apache.ignite.internal.processors.cache.GridCacheManagerAdapter;
-import org.apache.ignite.internal.processors.cache.persistence.CacheDataRow;
 import org.apache.ignite.internal.processors.cache.version.CacheVersionConflictResolver;
 import org.apache.ignite.internal.processors.cache.version.GridCacheVersion;
 import org.apache.ignite.internal.processors.cache.version.GridCacheVersionConflictContext;
@@ -99,12 +95,9 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
     /** Endpoint and storage pairs. */
     @Parameterized.Parameters(name = "sourceThick={0}, destinationThick={1}, sourceInMem={2}, destinationInMem={3}")
     public static Collection<Object[]> endpoints() {
-        return cartesianProduct(
-            List.of(false, true),
-            List.of(false, true),
-            List.of(false, true),
-            List.of(false, true)
-        );
+        List<Boolean> modes = List.of(false, true);
+
+        return cartesianProduct(modes, modes, modes, modes);
     }
 
     /** {@inheritDoc} */
@@ -137,6 +130,23 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
     /** Tests a write failure stops the cache-data pipeline and preserves the cause. */
     @Test
     public void testWorkerFailureStopsMigration() throws Exception {
+        RuntimeException failure = new RuntimeException("Simulated cache write failure");
+
+        Throwable err = checkWorkerFailure(() -> {
+            throw failure;
+        });
+
+        assertTrue(hasCause(err, "Simulated cache write failure", RuntimeException.class));
+    }
+
+    /** Destroying the source cache during transfer makes a reader fail and stops the pipeline. */
+    @Test
+    public void testReadFailureStopsMigration() throws Exception {
+        checkWorkerFailure(() -> src.destroyCache("worker-failure"));
+    }
+
+    /** Triggers the failure while two readers feed a single-slot queue. */
+    private Throwable checkWorkerFailure(Runnable onEntry) throws Exception {
         startClusters();
 
         IgniteCache<Integer, Integer> cache = src.createCache(new CacheConfiguration<Integer, Integer>("worker-failure")
@@ -145,7 +155,6 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         for (int i = 0; i < 100; i++)
             cache.put(i, i);
 
-        RuntimeException failure = new RuntimeException("Simulated cache write failure");
         IgniteMigrationConsumer<?> dest = destinationEndpoint(destThick);
 
         IgniteMigrationConsumer<Object> receiver = new IgniteMigrationConsumer<>() {
@@ -163,61 +172,7 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
 
             @Override public <ENTITY> void accept(IgniteMigrationCategory category, ENTITY entity) {
                 if (category == IgniteMigrationCategory.CACHE_ENTRY)
-                    throw failure;
-
-                dest.accept(category, entity);
-            }
-
-            @Override public boolean supports(IgniteMigrationCategory category) {
-                return dest.supports(category);
-            }
-        };
-
-        IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
-
-        cfg.getCacheData().setReadThreads(2);
-        cfg.getCacheData().setQueueCapacity(1);
-
-        Throwable err = assertThrows(
-            log,
-            () -> {
-                migrate(srcThick, receiver, cfg);
-
-                return null;
-            }, IgniteException.class, "Migration worker failed.");
-
-        assertTrue(hasCause(err, "Simulated cache write failure", RuntimeException.class));
-    }
-
-    /** Destroying the source cache during transfer makes a reader fail and stops the pipeline. */
-    @Test
-    public void testReadFailureStopsMigration() throws Exception {
-        startClusters();
-
-        IgniteCache<Integer, Integer> cache = src.createCache(new CacheConfiguration<Integer, Integer>("read-failure")
-            .setAffinity(new RendezvousAffinityFunction(false, 16)));
-
-        for (int i = 0; i < 100; i++)
-            cache.put(i, i);
-
-        IgniteMigrationConsumer<?> dest = destinationEndpoint(destThick);
-
-        IgniteMigrationConsumer<Object> receiver = new IgniteMigrationConsumer<>() {
-            @Override public Object origin() {
-                return this;
-            }
-
-            @Override public void connect() {
-                dest.connect();
-            }
-
-            @Override public void close() {
-                dest.close();
-            }
-
-            @Override public <ENTITY> void accept(IgniteMigrationCategory category, ENTITY entity) {
-                if (category == IgniteMigrationCategory.CACHE_ENTRY)
-                    src.destroyCache("read-failure");
+                    onEntry.run();
                 else
                     dest.accept(category, entity);
             }
@@ -232,16 +187,11 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         cfg.getCacheData().setReadThreads(2);
         cfg.getCacheData().setQueueCapacity(1);
 
-        assertThrows(
-            log,
-            () -> {
-                migrate(srcThick, receiver, cfg);
+        IgniteException err = org.junit.Assert.assertThrows(IgniteException.class, () -> migrate(srcThick, receiver, cfg));
 
-                return null;
-            },
-            IgniteException.class,
-            "Migration worker failed."
-        );
+        assertTrue(err.getMessage(), err.getMessage().contains("Migration worker failed."));
+
+        return err;
     }
 
     /** */
@@ -873,35 +823,6 @@ public class CacheDataMigrationTest extends AbstractMigrationTest {
         migrate(srcThick, destThick, cfg);
 
         assertEquals(3, (int)destCache.get(1));
-    }
-
-    /** Reads a cache row while holding the checkpoint lock. */
-    private static T2<Long, GridCacheVersion> row(IgniteEx client, String name, Object key) {
-        return client.compute(client.cluster().forNode(client.affinity(name).mapKeyToNode(key)))
-            .call((IgniteCallable<T2<Long, GridCacheVersion>>)() -> {
-                CacheDataRow row = localRow((IgniteEx)org.apache.ignite.Ignition.localIgnite(), name, key);
-
-                return new T2<>(row.expireTime(), row.version().conflictVersion());
-            });
-    }
-
-    /** Reads a cache row while holding the checkpoint lock on its owning node. */
-    private static CacheDataRow localRow(IgniteEx node, String name, Object key) throws Exception {
-        GridCacheContext<Object, Object> ctx = node.cachex(name).context();
-
-        ctx.shared().database().checkpointReadLock();
-
-        try {
-            return ctx.offheap().read(ctx, ctx.toCacheKeyObject(key));
-        }
-        finally {
-            ctx.shared().database().checkpointReadUnlock();
-        }
-    }
-
-    /** Executes SQL against the PUBLIC schema. */
-    private static List<List<?>> sql(IgniteEx node, String sql) {
-        return node.context().query().querySqlFields(new SqlFieldsQuery(sql).setSchema("PUBLIC"), false).getAll();
     }
 
     /** Installs a conflict resolver with distinct source and destination data center IDs. */

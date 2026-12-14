@@ -41,15 +41,12 @@ import org.apache.ignite.cache.QueryEntity;
 import org.apache.ignite.cache.affinity.rendezvous.RendezvousAffinityFunction;
 import org.apache.ignite.cache.eviction.EvictionFilter;
 import org.apache.ignite.cache.eviction.lru.LruEvictionPolicyFactory;
-import org.apache.ignite.cache.query.SqlFieldsQuery;
 import org.apache.ignite.cache.store.CacheStoreAdapter;
 import org.apache.ignite.cache.store.CacheStoreSession;
 import org.apache.ignite.cache.store.CacheStoreSessionListener;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.processors.cache.DynamicCacheDescriptor;
-import org.apache.ignite.internal.processors.cache.GridCacheContext;
-import org.apache.ignite.internal.processors.cache.persistence.CacheDataRow;
 import org.apache.ignite.internal.processors.cache.version.GridCacheVersion;
 import org.apache.ignite.internal.processors.query.QueryEntityEx;
 import org.apache.ignite.internal.util.typedef.T2;
@@ -455,7 +452,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
         cache.withExpiryPolicy(CreatedExpiryPolicy.factoryOf(new Duration(TimeUnit.MINUTES, 5)).create())
             .put(1, "value");
 
-        T2<Long, GridCacheVersion> srcRow = remoteRow(src, "testCache", 1);
+        T2<Long, GridCacheVersion> srcRow = row(src, "testCache", 1);
 
         assertTrue(srcRow.get1() > System.currentTimeMillis());
 
@@ -476,7 +473,7 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
 
         CacheConfiguration<Integer, String> destCfg = migrated.getConfiguration(CacheConfiguration.class);
 
-        T2<Long, GridCacheVersion> destRow = remoteRow(dest, "testCache", 1);
+        T2<Long, GridCacheVersion> destRow = row(dest, "testCache", 1);
 
         assertEquals("value", migrated.get(1));
 
@@ -768,35 +765,6 @@ public class CacheConfigurationMigrationTest extends AbstractMigrationTest {
         dest.context().distributedMetastorage().iterate("ignite.internal.sql.view.", (key, val) -> views.incrementAndGet());
 
         assertEquals(0, views.get());
-    }
-
-    /** Reads expiration and conflict version on the primary server. */
-    private static T2<Long, GridCacheVersion> remoteRow(IgniteEx node, String cacheName, Object key) {
-        return node.compute(node.cluster().forNode(node.affinity(cacheName).mapKeyToNode(key)))
-            .call((IgniteCallable<T2<Long, GridCacheVersion>>)() -> {
-                CacheDataRow row = row((IgniteEx)Ignition.localIgnite(), cacheName, key);
-
-                return new T2<>(row.expireTime(), row.version().conflictVersion());
-            });
-    }
-
-    /** Reads a cache row while holding the checkpoint lock. */
-    private static CacheDataRow row(IgniteEx node, String cacheName, Object key) throws Exception {
-        GridCacheContext<Object, Object> ctx = node.cachex(cacheName).context();
-
-        ctx.shared().database().checkpointReadLock();
-
-        try {
-            return ctx.offheap().read(ctx, ctx.toCacheKeyObject(key));
-        }
-        finally {
-            ctx.shared().database().checkpointReadUnlock();
-        }
-    }
-
-    /** Executes SQL against the PUBLIC schema. */
-    private static List<List<?>> sql(IgniteEx node, String sql) {
-        return node.context().query().querySqlFields(new SqlFieldsQuery(sql).setSchema("PUBLIC"), false).getAll();
     }
 
     /** Whether the cache descriptor was created from SQL DDL. */

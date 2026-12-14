@@ -22,8 +22,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.apache.ignite.cache.query.SqlFieldsQuery;
-import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.processors.cluster.ClusterIdAndTag;
 import org.apache.ignite.util.migration.AbstractMigrationTest;
 import org.apache.ignite.util.migration.IgniteMigrationCategory;
@@ -208,10 +206,5 @@ public class MetastorageMigrationTest extends AbstractMigrationTest {
 
         assertEquals(identity, dest.context().distributedMetastorage().read(CLUSTER_ID_TAG_KEY));
         assertEquals(identity.id(), dest.cluster().id());
-    }
-
-    /** Executes SQL against the PUBLIC schema. */
-    private static List<List<?>> sql(IgniteEx node, String sql) {
-        return node.context().query().querySqlFields(new SqlFieldsQuery(sql).setSchema("PUBLIC"), false).getAll();
     }
 }

@@ -17,7 +17,6 @@
 
 package org.apache.ignite.util.migration;
 
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -25,10 +24,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.ObjIntConsumer;
 import org.apache.ignite.IgniteDataStreamer;
 import org.apache.ignite.IgniteLogger;
 import org.apache.ignite.IgniteSystemProperties;
@@ -44,6 +45,8 @@ import org.apache.ignite.util.migration.category.cache.data.CacheDataMigrationCo
 import org.apache.ignite.util.migration.endpoint.ThickClientIgniteMigrationEndpoint;
 import org.apache.ignite.util.migration.endpoint.ThinClientIgniteMigrationEndpoint;
 import org.jetbrains.annotations.Nullable;
+import org.springframework.beans.BeanWrapper;
+import org.springframework.beans.MethodInvocationException;
 import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.context.support.GenericXmlApplicationContext;
 import org.springframework.core.io.UrlResource;
@@ -51,13 +54,10 @@ import org.springframework.core.io.UrlResource;
 import static org.apache.ignite.internal.IgniteVersionUtils.COPYRIGHT;
 import static org.apache.ignite.internal.IgniteVersionUtils.VER;
 import static org.apache.ignite.internal.commandline.argument.parser.CLIArgument.CLIArgumentBuilder.optionalArgument;
-import static org.apache.ignite.internal.management.api.CommandUtils.fromFormattedCommandName;
 import static org.apache.ignite.startup.cmdline.CommandLineStartup.isHelp;
 import static org.springframework.beans.BeanUtils.getPropertyDescriptors;
+import static org.springframework.beans.PropertyAccessorFactory.forBeanPropertyAccess;
 import static org.springframework.util.Assert.isTrue;
-import static org.springframework.util.ClassUtils.getMethod;
-import static org.springframework.util.ReflectionUtils.invokeMethod;
-import static org.springframework.util.StringUtils.uncapitalize;
 
 /** Command-line application entry point. */
 public class IgniteToIgniteMigrationCommandLine {
@@ -67,17 +67,23 @@ public class IgniteToIgniteMigrationCommandLine {
     /** Boolean properties that take an explicit value instead of a flag. */
     private static final Set<String> BOOLEAN_VALUE_FIELDS = Set.of("moveDataStructures");
 
-    /** Streamer properties and their numeric lower bounds, in application order. */
-    private static final List<CLIArgument<?>> STREAMER_OPTIONS = List.of(
-        option("allowOverwrite", boolean.class), streamerArgument("per-node-buffer-size", 1),
-        streamerArgument("per-node-parallel-operations", 1), streamerArgument("per-thread-buffer-size", 1),
-        streamerArgument("timeout", -1), streamerArgument("auto-flush-frequency", 0)
-    );
+    /** Streamer methods do not follow the JavaBeans setter convention. */
+    private static final Map<CLIArgument<Integer>, ObjIntConsumer<IgniteDataStreamer<?, ?>>> STREAMER_OPTIONS = new LinkedHashMap<>();
 
-    /** Scalar configuration options and the supported streamer methods, resolved once at startup. */
-    private static final Map<Method, CLIArgument<?>> SETTINGS = settings(
-        IgniteMigrationConfiguration.class, CacheMigrationConfiguration.class, CacheDataMigrationConfiguration.class
-    );
+    /** CLI arguments keyed by Spring property path, just like the migration XML. */
+    private static final Map<String, CLIArgument<?>> SETTINGS = new LinkedHashMap<>();
+
+    static {
+        registerSettings("", IgniteMigrationConfiguration.class);
+        registerSettings("cache.", CacheMigrationConfiguration.class);
+        registerSettings("cacheData.", CacheDataMigrationConfiguration.class);
+
+        STREAMER_OPTIONS.put(streamerArgument("per-node-buffer-size", 1), IgniteDataStreamer::perNodeBufferSize);
+        STREAMER_OPTIONS.put(streamerArgument("per-node-parallel-operations", 1), IgniteDataStreamer::perNodeParallelOperations);
+        STREAMER_OPTIONS.put(streamerArgument("per-thread-buffer-size", 1), IgniteDataStreamer::perThreadBufferSize);
+        STREAMER_OPTIONS.put(streamerArgument("timeout", -1), IgniteDataStreamer::timeout);
+        STREAMER_OPTIONS.put(streamerArgument("auto-flush-frequency", 0), IgniteDataStreamer::autoFlushFrequency);
+    }
 
     /** @param args Application arguments. */
     public static void main(String[] args) {
@@ -200,6 +206,8 @@ public class IgniteToIgniteMigrationCommandLine {
         descriptors.add(text("cache-config-transformer-parameters", "key=value[,key=value,...]"));
 
         descriptors.addAll(SETTINGS.values());
+        descriptors.add(option("allowOverwrite", boolean.class));
+        descriptors.addAll(STREAMER_OPTIONS.keySet());
 
         return new CLIArgumentParser(List.of(), descriptors, null);
     }
@@ -218,21 +226,35 @@ public class IgniteToIgniteMigrationCommandLine {
 
     /** Applies explicit CLI settings over the defaults or the Spring bean. */
     static IgniteMigrationConfiguration configuration(CLIArgumentParser options, IgniteMigrationConfiguration cfg) {
-        CacheDataMigrationConfiguration data = cfg.getCacheData();
+        BeanWrapper bean = forBeanPropertyAccess(cfg);
 
-        for (Object target : List.of(cfg, cfg.getCache(), data))
-            apply(options, target);
+        try {
+            SETTINGS.forEach((path, arg) -> Optional.ofNullable(options.get(arg)).ifPresent(val -> bean.setPropertyValue(path, val)));
+        }
+        catch (MethodInvocationException e) {
+            throw new IllegalArgumentException(e.getMostSpecificCause());
+        }
 
         String grps = options.get("--cache-group-names");
 
         if (grps != null)
             cfg.getCache().setCacheGroupNames(Arrays.asList(grps.split(",", -1)));
 
+        CacheDataMigrationConfiguration data = cfg.getCacheData();
+        boolean overwrite = Boolean.TRUE.equals(options.get("--allow-overwrite"));
+
         if (data.useDataStreamer()) {
             isTrue(options.get("--dest-client-node-config") != null, "DataStreamer requires '--dest-client-node-config'.");
-            data.setDataStreamerConfiguration(data.dataStreamerConfiguration().andThen(s -> apply(options, s)));
+
+            data.setDataStreamerConfiguration(data.dataStreamerConfiguration().andThen(s -> {
+                if (overwrite)
+                    s.allowOverwrite(true);
+
+                STREAMER_OPTIONS.forEach((arg, setter) ->
+                    Optional.ofNullable(options.<Integer>get(arg)).ifPresent(val -> setter.accept(s, val)));
+            }));
         }
-        else if (STREAMER_OPTIONS.stream().anyMatch(arg -> options.get(arg) != null))
+        else if (overwrite || STREAMER_OPTIONS.keySet().stream().anyMatch(arg -> options.get(arg) != null))
             throw new IllegalArgumentException("DataStreamer settings require '--use-data-streamer' or XML configuration.");
 
         cfg.validate();
@@ -326,27 +348,13 @@ public class IgniteToIgniteMigrationCommandLine {
     }
 
     /** Derives CLI options from writable migration properties, preserving legacy option names. */
-    private static Map<Method, CLIArgument<?>> settings(Class<?>... classes) {
-        Map<Method, CLIArgument<?>> res = new LinkedHashMap<>();
+    private static void registerSettings(String prefix, Class<?> cls) {
+        for (var prop : getPropertyDescriptors(cls)) {
+            Class<?> type = prop.getPropertyType();
 
-        for (Class<?> cls : classes) {
-            for (var prop : getPropertyDescriptors(cls)) {
-                Class<?> type = prop.getPropertyType();
-                Method setter = prop.getWriteMethod();
-
-                if (setter != null && (type == boolean.class || type == int.class))
-                    res.put(setter, option(prop.getName(), type));
-            }
+            if (prop.getWriteMethod() != null && (type == boolean.class || type == int.class))
+                SETTINGS.put(prefix + prop.getName(), option(prop.getName(), type));
         }
-
-        for (CLIArgument<?> arg : STREAMER_OPTIONS) {
-            String name = uncapitalize(fromFormattedCommandName(arg.name().substring(2), '-'));
-            Class<?> type = getMethod(IgniteDataStreamer.class, name).getReturnType();
-
-            res.put(getMethod(IgniteDataStreamer.class, name, type), arg);
-        }
-
-        return res;
     }
 
     /** Preserve CLI aliases and leave omitted settings to XML or configuration defaults. */
@@ -357,8 +365,10 @@ public class IgniteToIgniteMigrationCommandLine {
             default -> prop.replaceAll("[A-Z]", "-$0").toLowerCase(Locale.ROOT);
         };
 
-        if (BOOLEAN_VALUE_FIELDS.contains(prop))
-            return text(name, "true or false");
+        if (BOOLEAN_VALUE_FIELDS.contains(prop)) {
+            return optionalArgument("--" + name, String.class).withUsage("true or false").withValidator((arg, val) ->
+                isTrue("true".equalsIgnoreCase(val) || "false".equalsIgnoreCase(val), "Expected true or false for " + arg)).build();
+        }
 
         return optionalArgument("--" + name, type).withUsage(name.replace('-', ' ')).withDefault(p -> null).build();
     }
@@ -367,22 +377,5 @@ public class IgniteToIgniteMigrationCommandLine {
     private static CLIArgument<Integer> streamerArgument(String name, int min) {
         return optionalArgument("--" + name, int.class).withUsage("DataStreamer " + name.replace('-', ' '))
             .withValidator((arg, val) -> isTrue(val >= min, "Invalid DataStreamer setting: '" + arg + "'.")).build();
-    }
-
-    /** Applies only explicitly supplied settings of the target. */
-    private static void apply(CLIArgumentParser options, Object target) {
-        SETTINGS.forEach((setter, arg) -> {
-            Object val = options.get(arg);
-
-            if (val == null || !setter.getDeclaringClass().isInstance(target))
-                return;
-
-            if (val instanceof String str) {
-                isTrue("true".equalsIgnoreCase(str) || "false".equalsIgnoreCase(str), "Expected true or false for " + arg.name());
-                val = Boolean.valueOf(str);
-            }
-
-            invokeMethod(setter, target, val);
-        });
     }
 }

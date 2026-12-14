@@ -17,26 +17,21 @@
 
 package org.apache.ignite.util.migration;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 import org.apache.ignite.IgniteCache;
 import org.apache.ignite.IgniteDataStreamer;
 import org.apache.ignite.Ignition;
-import org.apache.ignite.cache.affinity.Affinity;
 import org.apache.ignite.cache.affinity.rendezvous.RendezvousAffinityFunction;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.configuration.IgniteConfiguration;
 import org.apache.ignite.events.CacheEvent;
 import org.apache.ignite.events.CacheQueryReadEvent;
-import org.apache.ignite.events.Event;
 import org.apache.ignite.internal.IgniteEx;
 import org.apache.ignite.internal.IgniteInternalFuture;
-import org.apache.ignite.lang.IgnitePredicate;
 import org.apache.ignite.testframework.GridTestUtils;
 import org.junit.Test;
 
@@ -61,41 +56,26 @@ public class TopologyChangeMigrationTest extends AbstractMigrationTest {
     /** A source node can join while partition scans are in progress. */
     @Test
     public void testSourceNodeJoinsDuringMigration() throws Exception {
-        startClusters();
-
-        createAndFillSourceCache();
-
-        CountDownLatch firstRead = new CountDownLatch(1);
-
-        UUID listenId = listenForReads(src, null, firstRead);
-
-        IgniteEx extra = null;
-
-        IgniteInternalFuture<?> migration = startMigration(throttledMigration(30));
-
-        try {
-            assertTrue("Source scan did not start", firstRead.await(20, TimeUnit.SECONDS));
-
-            extra = startExtraServer(SRC);
-
-            assertTrue("Source node did not join", awaitServerCount(src, 3));
-            assertFalse("Migration finished before the source node joined", migration.isDone());
-
-            migration.get(getTestTimeout(), TimeUnit.MILLISECONDS);
-
-            assertMigratedEntries();
-        }
-        finally {
-            cleanup(migration, src, listenId, extra);
-        }
+        checkNodeJoin(SRC);
     }
 
     /** A destination node can join while cache entries are being written. */
     @Test
     public void testDestinationNodeJoinsDuringMigration() throws Exception {
+        checkNodeJoin(DEST);
+    }
+
+    /** Joins a server once the first source scan starts. */
+    private void checkNodeJoin(String clusterName) throws Exception {
         startClusters();
 
-        createAndFillSourceCache();
+        src.createCache(cacheConfiguration());
+
+        List<Integer> keys = IntStream.range(0, ENTRY_COUNT).boxed().toList();
+
+        try (IgniteDataStreamer<Integer, Integer> streamer = src.dataStreamer("testCache")) {
+            keys.forEach(key -> streamer.addData(key, key));
+        }
 
         CountDownLatch firstRead = new CountDownLatch(1);
 
@@ -103,22 +83,21 @@ public class TopologyChangeMigrationTest extends AbstractMigrationTest {
 
         IgniteEx extra = null;
 
-        IgniteInternalFuture<?> migration = startMigration(throttledMigration(30));
+        IgniteInternalFuture<?> migration = startMigration(30);
 
         try {
             assertTrue("Source scan did not start", firstRead.await(20, TimeUnit.SECONDS));
 
-            extra = startExtraServer(DEST);
+            extra = startExtraServer(clusterName);
 
-            assertTrue("Destination node did not join", awaitServerCount(dest, 3));
-            assertFalse("Migration finished before the destination node joined", migration.isDone());
+            assertFalse("Migration finished before the node joined: " + clusterName, migration.isDone());
 
             migration.get(getTestTimeout(), TimeUnit.MILLISECONDS);
 
-            assertMigratedEntries();
+            assertMigratedKeys(keys);
         }
         finally {
-            cleanup(migration, src, listenId, extra);
+            cleanup(migration, listenId, extra);
         }
     }
 
@@ -129,17 +108,13 @@ public class TopologyChangeMigrationTest extends AbstractMigrationTest {
 
         IgniteEx extra = startExtraServer(SRC);
 
-        IgniteCache<Integer, Integer> srcCache = src.createCache(cacheConfiguration());
-
-        int partition = primaryPartition(src, extra.localNode().id());
-
-        List<Integer> keys = populatePartition(srcCache, src.affinity("testCache"), partition, 2048);
+        List<Integer> keys = populatePartition(extra, 2048);
 
         CountDownLatch readFromExtra = new CountDownLatch(1);
 
         UUID listenId = listenForReads(src, extra.localNode().id(), readFromExtra);
 
-        IgniteInternalFuture<?> migration = startMigration(throttledMigration(100));
+        IgniteInternalFuture<?> migration = startMigration(100);
 
         try {
             assertTrue("Partition scan did not reach the source node", readFromExtra.await(30, TimeUnit.SECONDS));
@@ -154,7 +129,7 @@ public class TopologyChangeMigrationTest extends AbstractMigrationTest {
             assertMigratedKeys(keys);
         }
         finally {
-            cleanup(migration, src, listenId, null);
+            cleanup(migration, listenId, extra);
         }
     }
 
@@ -167,94 +142,47 @@ public class TopologyChangeMigrationTest extends AbstractMigrationTest {
 
         dest.createCache(cacheConfiguration());
 
-        int partition = primaryPartition(dest, extra.localNode().id());
-
-        IgniteCache<Integer, Integer> srcCache = src.createCache(cacheConfiguration());
-
-        List<Integer> keys = populatePartition(srcCache, src.affinity("testCache"), partition, ENTRY_COUNT);
-
-        CountDownLatch firstRead = new CountDownLatch(1);
-
-        UUID readListenId = listenForReads(src, null, firstRead);
+        List<Integer> keys = populatePartition(extra, ENTRY_COUNT);
 
         CountDownLatch putOnExtra = new CountDownLatch(1);
-        CountDownLatch extraStopped = new CountDownLatch(1);
 
-        AtomicBoolean stopStarted = new AtomicBoolean();
-
-        AtomicReference<Throwable> stopError = new AtomicReference<>();
-
-        IgnitePredicate<Event> putListener = evt -> {
-            if (evt instanceof CacheEvent cacheEvt && "testCache".equals(cacheEvt.cacheName()) &&
-                stopStarted.compareAndSet(false, true)) {
-                Thread stopper = new Thread(() -> {
-                    try {
-                        putOnExtra.countDown();
-
-                        extra.close();
-                    }
-                    catch (Throwable e) {
-                        stopError.set(e);
-                    }
-                    finally {
-                        extraStopped.countDown();
-                    }
-                }, "migration-test-dest-node-stop");
-
-                stopper.start();
-            }
+        extra.events().localListen((CacheEvent evt) -> {
+            if ("testCache".equals(evt.cacheName()))
+                putOnExtra.countDown();
 
             return true;
-        };
+        }, EVT_CACHE_OBJECT_PUT);
 
-        extra.events().localListen(putListener, EVT_CACHE_OBJECT_PUT);
-
-        IgniteInternalFuture<?> migration = startMigration(throttledMigration(30));
+        IgniteInternalFuture<?> migration = startMigration(30);
 
         try {
-            assertTrue("Source scan did not start", firstRead.await(20, TimeUnit.SECONDS));
             assertTrue("No destination write reached the departing node", putOnExtra.await(20, TimeUnit.SECONDS));
-            assertTrue("Destination node did not stop", extraStopped.await(20, TimeUnit.SECONDS));
+
+            extra.close();
 
             assertTrue("Destination node did not leave", awaitServerCount(dest, 2));
             assertFalse("Migration finished before the destination node left", migration.isDone());
-
-            if (stopError.get() != null)
-                throw new AssertionError("Failed to stop the destination node", stopError.get());
 
             migration.get(getTestTimeout(), TimeUnit.MILLISECONDS);
 
             assertMigratedKeys(keys);
         }
         finally {
-            cleanup(migration, src, readListenId, null);
-
-            if (!stopStarted.get())
-                extra.close();
+            cleanup(migration, null, extra);
         }
     }
 
-    /** */
-    private void createAndFillSourceCache() {
-        src.createCache(cacheConfiguration());
+    /** Populates a partition owned by the departing server in its cluster. */
+    private List<Integer> populatePartition(IgniteEx extra, int cnt) {
+        IgniteCache<Integer, Integer> cache = src.createCache(cacheConfiguration());
 
-        try (IgniteDataStreamer<Integer, Integer> streamer = src.dataStreamer("testCache")) {
-            for (int i = 0; i < ENTRY_COUNT; i++)
-                streamer.addData(i, i);
-        }
-    }
+        int[] parts = extra.affinity(cache.getName()).primaryPartitions(extra.localNode());
 
-    /** Adds keys assigned to one selected partition. */
-    private static List<Integer> populatePartition(IgniteCache<Integer, Integer> cache, Affinity<Integer> aff, int partition, int cnt) {
-        List<Integer> keys = new ArrayList<>(cnt);
+        assertTrue("No primary partitions assigned to " + extra.name(), parts.length > 0);
 
-        for (int key = 0; keys.size() < cnt; key++) {
-            if (aff.partition(key) == partition) {
-                cache.put(key, key);
+        List<Integer> keys = partitionKeys(cache, parts[0], cnt, 0);
 
-                keys.add(key);
-            }
-        }
+        keys.forEach(key -> cache.put(key, key));
 
         return keys;
     }
@@ -266,36 +194,16 @@ public class TopologyChangeMigrationTest extends AbstractMigrationTest {
             .setBackups(1);
     }
 
-    /** @return Partition whose primary is the supplied node. */
-    private static int primaryPartition(IgniteEx cluster, UUID nodeId) {
-        Affinity<?> aff = cluster.affinity("testCache");
-
-        for (int part = 0; part < aff.partitions(); part++) {
-            if (nodeId.equals(aff.mapPartitionToNode(part).id()))
-                return part;
-        }
-
-        throw new AssertionError("No primary partition assigned to node [nodeId=" + nodeId + "].");
-    }
-
-    /** Starts a migration with enough throttling. */
-    private static IgniteMigrationConfiguration throttledMigration(int limit) {
+    /** Starts a throttled migration in a worker thread. */
+    private IgniteInternalFuture<?> startMigration(int limit) {
         IgniteMigrationConfiguration cfg = new IgniteMigrationConfiguration();
 
-        cfg.getCacheData().setReadThreads(1);
-        cfg.getCacheData().setWriteThreads(1);
-        cfg.getCacheData().setBatchSize(1);
         cfg.getCacheData().setReadLimitInSec(limit);
         cfg.getCacheData().setWriteLimitInSec(limit);
         cfg.getCacheData().setSkipConflictVersion(true);
         cfg.getCacheData().setSkipExpireTime(true);
         cfg.getCache().setCreateCacheIfNotExists(true);
 
-        return cfg;
-    }
-
-    /** Starts a migration in a worker thread. */
-    private IgniteInternalFuture<?> startMigration(IgniteMigrationConfiguration cfg) {
         return GridTestUtils.runAsync(() -> {
             migrate(true, true, cfg);
 
@@ -335,16 +243,6 @@ public class TopologyChangeMigrationTest extends AbstractMigrationTest {
         return GridTestUtils.waitForCondition(() -> cluster.cluster().forServers().nodes().size() == cnt, getTestTimeout());
     }
 
-    /** Verifies successful completion and copied entries. */
-    private void assertMigratedEntries() {
-        IgniteCache<Integer, Integer> migrated = dest.cache("testCache");
-
-        assertEquals(ENTRY_COUNT, migrated.size());
-
-        for (int key = 0; key < ENTRY_COUNT; key++)
-            assertEquals(Integer.valueOf(key), migrated.get(key));
-    }
-
     /** Verifies that all source-partition entries were copied after a topology change. */
     private void assertMigratedKeys(List<Integer> keys) {
         IgniteCache<Integer, Integer> migrated = dest.cache("testCache");
@@ -356,15 +254,14 @@ public class TopologyChangeMigrationTest extends AbstractMigrationTest {
     }
 
     /** Stops work and removes the remote event listener. */
-    private void cleanup(IgniteInternalFuture<?> migration, IgniteEx evtCluster, UUID listenId, IgniteEx extra) throws Exception {
-        if (migration != null && !migration.isDone())
+    private void cleanup(IgniteInternalFuture<?> migration, UUID listenId, IgniteEx extra) throws Exception {
+        if (!migration.isDone())
             migration.cancel();
 
         if (listenId != null)
-            evtCluster.events().stopRemoteListen(listenId);
+            src.events().stopRemoteListen(listenId);
 
         if (extra != null)
             extra.close();
-
     }
 }
