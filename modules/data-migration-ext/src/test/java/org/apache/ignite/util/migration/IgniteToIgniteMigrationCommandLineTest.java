@@ -28,6 +28,7 @@ import org.apache.ignite.IgniteCache;
 import org.apache.ignite.IgniteDataStreamer;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.configuration.IgniteConfiguration;
+import org.apache.ignite.internal.commandline.argument.parser.CLIArgumentParser;
 import org.apache.ignite.stream.StreamReceiver;
 import org.apache.ignite.util.migration.category.cache.data.CacheDataMigrationConfiguration;
 import org.apache.ignite.util.migration.endpoint.ThickClientIgniteMigrationEndpoint;
@@ -118,7 +119,7 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
     /** Valid options are parsed and applied to the configuration. */
     @Test
     public void testValidOptions() {
-        MigrationCommandArguments options = parse("--src-client-node-config", "src.xml",
+        CLIArgumentParser options = parse("--src-client-node-config", "src.xml",
             "--dest-client-node-config", "dest.xml");
 
         IgniteToIgniteMigrationConfiguration cfg = IgniteToIgniteMigrationCommandLine.configuration(options);
@@ -152,11 +153,11 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
 
         assertTrue(skipEnrichment.getCache().skipEnrichment());
 
-        MigrationCommandArguments thinOptions = parse("--src-thin", "127.0.0.1:10800,127.0.0.1:10801",
+        CLIArgumentParser thinOptions = parse("--src-thin", "127.0.0.1:10800,127.0.0.1:10801",
             "--dest-thin-config", "dest-thin.xml");
 
-        assertNotNull(thinOptions.srcThin());
-        assertEquals("dest-thin.xml", thinOptions.destThinConfig());
+        assertNotNull(thinOptions.get("--src-thin"));
+        assertEquals("dest-thin.xml", thinOptions.get("--dest-thin-config"));
 
         IgniteToIgniteMigrationConfiguration explicit = configuration(parse(
             "--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml", "--read-threads", "3"));
@@ -167,7 +168,7 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
     /** CLI flags override XML values when explicitly specified. */
     @Test
     public void testXmlConfigurationWithCliOverride() throws Exception {
-        MigrationCommandArguments options = parse("--src-client-node-config", "src.xml",
+        CLIArgumentParser options = parse("--src-client-node-config", "src.xml",
             "--dest-client-node-config", "dest.xml", "--config", "migration/migration-cfg.xml",
             "--batch-size", "512", "--read-threads", "2");
 
@@ -204,7 +205,7 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         // CLI-specified value takes precedence
         assertEquals(512, cfg.getCacheData().batchSize());
 
-        MigrationCommandArguments noCreateOptions = parse("--src-thin", "localhost:10800",
+        CLIArgumentParser noCreateOptions = parse("--src-thin", "localhost:10800",
             "--dest-thin", "localhost:10801", "--no-cache-create");
         IgniteToIgniteMigrationConfiguration noCreateCfg = configuration(noCreateOptions);
         IgniteToIgniteMigrationConfiguration xmlCfg = new IgniteToIgniteMigrationConfiguration();
@@ -213,7 +214,7 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
 
         assertTrue(noCreateCfg.getCache().noCacheCreate());
 
-        MigrationCommandArguments moveOptions = parse("--src-thin", "localhost:10800",
+        CLIArgumentParser moveOptions = parse("--src-thin", "localhost:10800",
             "--dest-thin", "localhost:10801", "--move-data-structures", "true");
 
         IgniteToIgniteMigrationConfiguration moveCfg = configuration(moveOptions);
@@ -244,7 +245,7 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
                 args.add("--allow-overwrite");
             }
 
-            MigrationCommandArguments options = parse(args.toArray(new String[0]));
+            CLIArgumentParser options = parse(args.toArray(new String[0]));
 
             IgniteToIgniteMigrationConfiguration cfg = configuration(options);
             IgniteToIgniteMigrationConfiguration xmlCfg = new IgniteToIgniteMigrationConfiguration();
@@ -274,7 +275,7 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
             assertEquals("receiver-value", dest.cache("streamer-settings").get(cliEnables ? 1 : 0));
         }
 
-        MigrationCommandArguments opts = parse("--src-thin", "src:10800", "--dest-client-node-config", "dest.xml",
+        CLIArgumentParser opts = parse("--src-thin", "src:10800", "--dest-client-node-config", "dest.xml",
             "--config", "migration/migration-cfg.xml", "--timeout", "5000");
 
         assertThrows(IllegalArgumentException.class, () -> IgniteToIgniteMigrationCommandLine.merge(

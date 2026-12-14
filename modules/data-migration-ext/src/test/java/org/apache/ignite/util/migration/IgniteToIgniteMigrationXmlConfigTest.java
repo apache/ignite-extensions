@@ -114,7 +114,8 @@ public class IgniteToIgniteMigrationXmlConfigTest extends AbstractMigrationTest 
     @Test
     public void testThinClientXml() throws Exception {
         try (GenericApplicationContext ctx = context("migration/source-thin.xml")) {
-            ClientConfiguration cfg = thinConfiguration(new MigrationCommandArguments(), AbstractMigrationTest.SRC, ctx);
+            ClientConfiguration cfg = thinConfiguration(IgniteToIgniteMigrationCommandLine.parse(
+                "--src-thin-config", "source.xml", "--dest-thin-config", "destination.xml"), AbstractMigrationTest.SRC, ctx);
 
             assertEquals("127.0.0.1:10800", cfg.getAddresses()[0]);
         }
@@ -124,13 +125,15 @@ public class IgniteToIgniteMigrationXmlConfigTest extends AbstractMigrationTest 
     @Test
     public void testInvalidThinClientXml() throws Exception {
         try (GenericApplicationContext ctx = context("migration/no-ignite.xml")) {
-            assertThrows(null, () -> thinConfiguration(new MigrationCommandArguments(), AbstractMigrationTest.SRC, ctx),
+            assertThrows(null, () -> thinConfiguration(IgniteToIgniteMigrationCommandLine.parse(
+                "--src-thin-config", "source.xml", "--dest-thin-config", "destination.xml"), AbstractMigrationTest.SRC, ctx),
                 IllegalArgumentException.class,
                 "Expected exactly one ClientConfiguration bean for src thin-client configuration");
         }
 
         try (GenericApplicationContext ctx = context("migration/two-thin.xml")) {
-            assertThrows(null, () -> thinConfiguration(new MigrationCommandArguments(), AbstractMigrationTest.DEST, ctx),
+            assertThrows(null, () -> thinConfiguration(IgniteToIgniteMigrationCommandLine.parse(
+                "--src-thin-config", "source.xml", "--dest-thin-config", "destination.xml"), AbstractMigrationTest.DEST, ctx),
                 IllegalArgumentException.class,
                 "Expected exactly one ClientConfiguration bean for dest thin-client configuration");
         }
