@@ -104,10 +104,11 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         cfg = configuration(parse(
             "--src-thin", "127.0.0.1:10800,127.0.0.1:10801", "--dest-thin-config", "dest-thin.xml",
             "--no-binary-metadata-create", "--skip-expire-time", "--skip-cdc-info", "--overwrite-data-structures",
-            "--no-cache-create", "--skip-cache-config-enrichment", "--read-threads", "3"
+            "--no-cache-create", "--skip-cache-config-enrichment", "--read-threads", "3", "--move-data-structures", "false"
         ));
 
         assertTrue(cfg.noBinaryMetadataCreate());
+        assertFalse(cfg.moveDataStructures());
         assertTrue(cfg.getCacheData().skipExpireTime());
         assertTrue(cfg.getCacheData().skipConflictVersion());
         assertTrue(cfg.overwriteDataStructures());
