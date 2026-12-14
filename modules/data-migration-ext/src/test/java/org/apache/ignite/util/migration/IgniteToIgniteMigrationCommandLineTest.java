@@ -63,13 +63,14 @@ public class IgniteToIgniteMigrationCommandLineTest extends AbstractMigrationTes
         invalid("non-negative", "--read-limit-in-sec", "-1");
         invalid("non-negative", "--write-limit-in-sec", "-1");
         invalid("queue-capacity must be positive", "--queue-capacity", "0");
-        invalid("Duplicate option", "--batch-size", "1", "--batch-size", "2");
-        invalid("Missing value", "--batch-size");
+        invalid("argument specified twice", "--batch-size", "1", "--batch-size", "2");
+        invalid("Please specify a value", "--batch-size");
+        invalid("Missing value", "--batch-size", "");
         invalid("Cache group names must not be empty", "--cache-group-names", "accounts,,reference");
-        invalid("Unknown or unsupported option", "--skip-conflict-version");
+        invalid("Unexpected argument", "--skip-conflict-version");
         invalid("Expected true or false", "--move-data-structures", "yes");
         invalid("Transformer parameters require", "--cache-config-transformer-parameters", "backups=0");
-        invalid("Unknown or unsupported option", "--unknown");
+        invalid("Unexpected argument", "--unknown");
         assertTrue(configuration(parse("--src-client-node-config", "src.xml", "--dest-client-node-config", "dest.xml",
             "--no-binary-metadata-create")).noBinaryMetadataCreate());
         invalid("require '--use-data-streamer'", "--allow-overwrite");

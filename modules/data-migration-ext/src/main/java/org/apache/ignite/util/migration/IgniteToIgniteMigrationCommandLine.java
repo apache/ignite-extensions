@@ -19,9 +19,11 @@ package org.apache.ignite.util.migration;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -34,6 +36,8 @@ import org.apache.ignite.IgniteSystemProperties;
 import org.apache.ignite.configuration.CacheConfiguration;
 import org.apache.ignite.configuration.ClientConfiguration;
 import org.apache.ignite.configuration.IgniteConfiguration;
+import org.apache.ignite.internal.commandline.argument.parser.CLIArgument;
+import org.apache.ignite.internal.commandline.argument.parser.CLIArgumentParser;
 import org.apache.ignite.internal.util.typedef.X;
 import org.apache.ignite.internal.util.typedef.internal.U;
 import org.apache.ignite.util.migration.category.cache.configuration.CacheMigrationConfiguration;
@@ -48,6 +52,7 @@ import org.springframework.core.io.UrlResource;
 
 import static org.apache.ignite.internal.IgniteVersionUtils.COPYRIGHT;
 import static org.apache.ignite.internal.IgniteVersionUtils.VER;
+import static org.apache.ignite.internal.commandline.argument.parser.CLIArgument.CLIArgumentBuilder.optionalArgument;
 import static org.apache.ignite.startup.cmdline.CommandLineStartup.isHelp;
 
 /** Command-line application entry point. */
@@ -196,30 +201,34 @@ public class IgniteToIgniteMigrationCommandLine {
 
     /** */
     static Map<String, String> parse(String... args) {
+        List<CLIArgument<?>> descriptors = new ArrayList<>();
+
+        for (String name : FLAGS)
+            descriptors.add(optionalArgument("--" + name, Boolean.class).build());
+
+        for (String name : VALUES) {
+            descriptors.add(optionalArgument("--" + name, String.class).withValidator((arg, val) -> {
+                if (val.isEmpty())
+                    throw new IllegalArgumentException("Missing value for '" + arg + "'.");
+            }).build());
+        }
+
+        CLIArgumentParser parser = new CLIArgumentParser(Collections.emptyList(), descriptors, null);
+
+        parser.parse(Arrays.asList(args).listIterator());
+
         Map<String, String> res = new LinkedHashMap<>();
 
-        for (int i = 0; i < args.length; i++) {
-            String arg = args[i];
+        for (String name : FLAGS) {
+            if (parser.<Boolean>get("--" + name))
+                res.put(name, "true");
+        }
 
-            if (!arg.startsWith("--"))
-                throw new IllegalArgumentException("Expected an option, got: '" + arg + "'.");
+        for (String name : VALUES) {
+            String val = parser.get("--" + name);
 
-            String name = arg.substring(2);
-
-            if (!FLAGS.contains(name) && !VALUES.contains(name))
-                throw new IllegalArgumentException("Unknown or unsupported option: '" + arg + "'.");
-
-            String val = "true";
-
-            if (VALUES.contains(name)) {
-                if (++i >= args.length || args[i].isEmpty() || args[i].startsWith("--"))
-                    throw new IllegalArgumentException("Missing value for '" + arg + "'.");
-
-                val = args[i];
-            }
-
-            if (res.putIfAbsent(name, val) != null)
-                throw new IllegalArgumentException("Duplicate option: '" + arg + "'.");
+            if (val != null)
+                res.put(name, val);
         }
 
         int srcModes = count(res, "src-client-node-config", "src-thin", "src-thin-config");
