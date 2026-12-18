@@ -395,7 +395,7 @@ public class CdcPostgreSqlReplicationTest extends CdcPostgreSqlReplicationAbstra
             assertTrue(checkRow(postgres, "T4", "NAME", "Name" + 2, "ID=1"));
             assertTrue(checkRow(postgres, "T4", "NAME", "Name" + 1, "ID=3"));
             assertTrue(checkRow(postgres, "T5", "NAME", "Name" + 1, "ID=4"));
-            assertTrue(checkRow(postgres, "T6", "NAME", 5 + "Name", "ID=5"));
+            assertTrue(waitForCondition(() -> checkRow(postgres, "T6", "NAME", 5 + "Name", "ID=5"), getTestTimeout()));
             assertTrue(checkRow(postgres, "T6", "NAME", "Name" + 6, "ID=6"));
         }
         finally {
