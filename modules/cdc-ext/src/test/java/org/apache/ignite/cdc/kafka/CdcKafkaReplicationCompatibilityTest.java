@@ -17,6 +17,7 @@
 
 package org.apache.ignite.cdc.kafka;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -108,12 +109,12 @@ public class CdcKafkaReplicationCompatibilityTest extends IgniteCompatibilityAbs
     }
 
     /** {@inheritDoc} */
-    @Override protected @NotNull Collection<Dependency> getDependencies(String igniteVer) {
-        Collection<Dependency> dependencies = super.getDependencies(igniteVer);
+    @Override protected @NotNull Collection<Dependency> getDependencies(String ver) {
+        Collection<Dependency> res = new ArrayList<>(super.getDependencies(ver));
 
-        dependencies.add(new Dependency("spring", "ignite-spring", false));
+        res.add(new Dependency("spring", "org.apache.ignite", "ignite-spring", ver, false));
 
-        return dependencies;
+        return res;
     }
 
     /** {@inheritDoc} */
