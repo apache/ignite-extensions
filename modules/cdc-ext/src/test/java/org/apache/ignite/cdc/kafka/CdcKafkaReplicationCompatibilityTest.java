@@ -17,6 +17,7 @@
 
 package org.apache.ignite.cdc.kafka;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -31,6 +32,7 @@ import org.apache.ignite.client.ClientCache;
 import org.apache.ignite.client.IgniteClient;
 import org.apache.ignite.cluster.ClusterState;
 import org.apache.ignite.compatibility.IgniteReleasedVersion;
+import org.apache.ignite.compatibility.testframework.junits.Dependency;
 import org.apache.ignite.compatibility.testframework.junits.IgniteCompatibilityAbstractTest;
 import org.apache.ignite.configuration.ClientConfiguration;
 import org.apache.ignite.configuration.ClientConnectorConfiguration;
@@ -42,6 +44,7 @@ import org.apache.ignite.spi.discovery.tcp.TcpDiscoverySpi;
 import org.apache.ignite.spi.discovery.tcp.ipfinder.vm.TcpDiscoveryVmIpFinder;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.streams.integration.utils.EmbeddedKafkaCluster;
+import org.jetbrains.annotations.NotNull;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
@@ -103,6 +106,15 @@ public class CdcKafkaReplicationCompatibilityTest extends IgniteCompatibilityAbs
     @Parameterized.Parameters(name = "oldVer={0}")
     public static Collection<String> versions() {
         return IgniteReleasedVersion.since(VER_2_18_0);
+    }
+
+    /** {@inheritDoc} */
+    @Override protected @NotNull Collection<Dependency> getDependencies(String ver) {
+        Collection<Dependency> res = new ArrayList<>(super.getDependencies(ver));
+
+        res.add(new Dependency("spring", "org.apache.ignite", "ignite-spring", ver, false));
+
+        return res;
     }
 
     /** {@inheritDoc} */
