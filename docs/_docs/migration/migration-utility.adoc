@@ -1,0 +1,229 @@
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// contributor license agreements.  See the NOTICE file distributed with
+// this work for additional information regarding copyright ownership.
+// The ASF licenses this file to You under the Apache License, Version 2.0
+// (the "License"); you may not use this file except in compliance with
+// the License.  You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+= Data Migration Extension
+
+== Overview
+
+The link:https://github.com/apache/ignite-extensions/tree/master/modules/data-migration-ext[Data Migration Extension]
+provides a utility for copying data and configurations between Apache Ignite clusters.
+
+It migrates cache configurations and data, binary metadata, and type mappings. Available features depend on the connection type.
+
+== Run a migration
+
+List the available options:
+
+[source,shell]
+----
+bin/ignite-to-ignite.sh --help
+----
+
+=== Thick-client connections
+
+Thick-client connections support the most migration features.
+
+Update the discovery addresses in the example configurations for your clusters. Each file contains one
+`IgniteConfiguration` bean.
+
+For a thick source, enable peer class loading on the source cluster or install the extension JAR on its servers.
+To migrate binary metadata to a thick destination, enable peer class loading on its client node and cluster,
+or install the extension JAR on its servers.
+
+[source,shell]
+----
+bin/ignite-to-ignite.sh \
+  --src-client-node-config examples/config/migration/source.xml \
+  --dest-client-node-config examples/config/migration/destination.xml \
+  --skip-cdc-info --skip-expire-time
+----
+
+This example skips conflict versions and expiration times. See <<entry-metadata>> to preserve them.
+
+=== Thin-client connections
+
+Connect using thin-client addresses:
+
+[source,shell]
+----
+bin/ignite-to-ignite.sh \
+  --src-thin source-host:10800 \
+  --dest-thin destination-host:10800
+----
+
+Alternatively, use XML files with a `ClientConfiguration` bean. Specify one connection option per endpoint;
+the source and destination may use different connection types.
+
+== Migration settings
+
+Use `--config examples/config/migration/migration.xml` to load the example migration settings.
+
+CLI settings override corresponding XML settings, including DataStreamer options.
+
+The example enables DataStreamer and skips conflict versions and expiration times. DataStreamer requires a thick
+destination. For a thin destination, set `cacheData.useDataStreamer` to `false`.
+
+=== Cache selection and creation
+
+All user caches are selected by default. Use `--cache-group-names a,b` to select cache groups or ungrouped caches by name.
+
+Destination caches are created by default. If a cache already exists, migration fails unless you specify
+`--create-cache-if-not-exists`. This option creates missing caches without changing existing configurations.
+
+For a thick source, classes used by cache configurations and their dependencies must be available to the migration
+process and destination cluster. Migration fails if a configuration cannot be deserialized.
+
+Use `--skip-cache-config-enrichment` to transfer the basic configuration without separately serialized fields. Store,
+interceptor and eviction settings may be omitted; read-through, write-through and write-behind are disabled. The cache
+transformer receives this reduced configuration. In XML, set `cache.skipEnrichment` to `true`.
+
+Use `--no-cache-create` to require existing destination caches. It takes precedence over `--create-cache-if-not-exists`.
+
+Migration does not delete destination entries absent from the source.
+
+=== Cache configuration transformer
+
+Cache configurations are unchanged by default. To modify or rename caches, use a public no-argument class implementing
+`Function<CacheConfiguration<?, ?>, CacheConfiguration<?, ?>>` or
+`BiFunction<IgniteConfiguration, CacheConfiguration<?, ?>, CacheConfiguration<?, ?>>`.
+Return `null` to skip a cache and its data. Add the transformer and its dependencies to the migration classpath.
+
+Configure a transformer in `migration.xml`:
+
+[source,xml]
+----
+<property name="cache.cacheConfigurationTransformer">
+    <bean class="example.CachePrefixTransformer">
+        <property name="prefix" value="migrated-"/>
+    </bean>
+</property>
+----
+
+Alternatively, use `--cache-config-transformer CLASS`. Pass parameters to its public `configure(Map<String, String>)`
+method with `--cache-config-transformer-parameters key=value,...`.
+
+With a thin or custom destination, a `BiFunction` receives `null` as the destination configuration.
+Thin-client configurations expose only a subset of cache properties.
+
+== Logging
+
+Configure `gridLogger` in the thick source's `IgniteConfiguration` or `logger` in the thin source's `ClientConfiguration`.
+If a thin source has no logger, the utility uses the destination logger when available. Otherwise, it uses Log4j 2 or Java logging.
+
+For example, with `JavaLogger`, pass a Java logging configuration file to the launcher:
+
+[source,shell]
+----
+export CONTROL_JVM_OPTS="-Djava.util.logging.config.file=/path/to/migration-logging.properties"
+----
+
+== Command-line options
+
+Use `bin/ignite-to-ignite.sh --help` for the complete usage summary. The main options are:
+
+[cols="30%,20%,50%",opts="header"]
+|===
+|Option |Default |Description
+|`--src-client-node-config FILE` |Required source choice |Spring XML with an `IgniteConfiguration` bean.
+|`--src-thin HOST:PORT,...` |Required source choice |Thin-client source addresses.
+|`--src-thin-config FILE` |Required source choice |Spring XML with a `ClientConfiguration` bean.
+|`--dest-client-node-config FILE` |Required destination choice |Spring XML with an `IgniteConfiguration` bean.
+|`--dest-thin HOST:PORT,...` |Required destination choice |Thin-client destination addresses.
+|`--dest-thin-config FILE` |Required destination choice |Spring XML with a `ClientConfiguration` bean.
+|`--destination CLASS` |— |Custom public no-argument class implementing `IgniteMigrationConsumer`.
+|`--config FILE` |— |Spring XML migration settings.
+|`--cache-group-names a,b` |All user caches |Select cache groups or caches.
+|`--no-cache-create` |`false` |Skips creation of destination caches.
+|`--skip-cache-config-enrichment` |`false` |Skip separately serialized cache configuration fields.
+|`--create-cache-if-not-exists` |`false` |Create missing destination caches.
+|`--move-data-structures true/false` |`true` |Whether to migrate data-structure state.
+|`--overwrite-data-structures` |`false` |Replace existing destination data structures with source state.
+|`--no-binary-metadata-create` |`false` |Skip binary metadata migration.
+|`--no-mappings-create` |`false` |Skip type-mapping registration.
+|`--skip-cdc-info` |`false` |Skip source conflict versions.
+|`--skip-expire-time` |`false` |Skip source expiration times.
+|`--batch-size N` |`1` |Entries per cache-data batch.
+|`--read-threads N` |`1` |Cache-data reader threads.
+|`--write-threads N` |`1` |Cache-data writer threads.
+|`--queue-capacity N` |`64` |Maximum queued batches.
+|`--read-limit-in-sec N` |`0` |Global read limit in entries per second. `0` is unlimited.
+|`--write-limit-in-sec N` |`0` |Global write limit in entries per second. `0` is unlimited.
+|`--use-data-streamer` |`false` |Use `IgniteDataStreamer` with a thick destination.
+|`--allow-overwrite` |Off |Enable DataStreamer overwrite behavior.
+|`--per-node-buffer-size N` |Ignite default |DataStreamer per-node buffer size.
+|`--per-node-parallel-operations N` |Ignite default |DataStreamer parallel operations per node.
+|`--per-thread-buffer-size N` |Ignite default |DataStreamer per-thread buffer size.
+|`--timeout N` |Ignite default |DataStreamer timeout in milliseconds. `-1` for unlimited.
+|`--auto-flush-frequency N` |Ignite default |DataStreamer flush interval in milliseconds. `0` disables periodic flush.
+|`--cache-config-transformer CLASS` |Identity |Custom cache configuration `Function` or `BiFunction`.
+|`--cache-config-transformer-parameters k=v,...` |— |Parameters for the transformer's `configure(Map)` method.
+|`--help` |— |Print usage and exit.
+|===
+
+[[entry-metadata]]
+== Entry metadata and DataStreamer
+
+With a thick source, the utility preserves conflict versions and expiration times by default. Conflict versions require
+a resolver on destination servers and, for a thick destination, on the migration client. The client resolver is checked
+before transferring non-empty caches. Synchronize server clocks when preserving expiration times.
+
+A thin source cannot read entry conflict versions or expiration times.
+
+DataStreamer cannot preserve these attributes or write through the cache store. With a thick source, use
+`--skip-cdc-info` and `--skip-expire-time` or the corresponding XML settings. The expiry setting is checked before
+migration, even if the source caches have no expiring entries.
+
+[[thin-client-limitations]]
+== Thin-client limitations
+
+Thin clients support only part of the cache configuration. A thin destination cannot copy settings such as cache stores,
+interceptors, eviction policies, and custom affinity functions. It logs a warning and uses supported settings.
+
+A thin source transfers only locally known binary metadata and Java mappings whose classes are available to the migration
+process. It does not transfer distributed metastorage, SQL views, or data structures.
+
+== SQL views and distributed metastorage
+
+Thick-to-thick migration transfers SQL views after cache data and data structures. A view can depend on tables backed
+by caches and on other views. For example, `--cache-group-names` can exclude a cache containing a required table. A
+required view can also be excluded by `metastorage.filters`.
+
+Before creating a view, the utility checks its query on the destination. A view may not be created if a required table,
+column or view is missing, its schema or query is incompatible with the destination, or the operation is not permitted.
+Views depending on other views are retried after those views are created.
+
+If a view cannot be checked or created, the utility logs a warning and continues. Existing destination views are not
+replaced: an identical view is skipped, and a different view with the same name is kept with a warning. Check the logs
+for skipped views and create them manually after resolving the reported problems if needed.
+
+Other metastorage entries require explicit selection in the migration XML. Use `metastorage.includedKeys` or
+`metastorage.includedPrefixes`; keys and prefixes are case-sensitive. Selected entries overwrite destination values.
+
+The `*` key selects entries including internal cluster settings. Some cluster-specific properties are not portable and
+may be skipped. Use `metastorage.filters` to exclude entries, including views; filters also apply to `*`.
+
+== Data structures
+
+Thick-to-thick migration includes data structures by default. Use `--move-data-structures false` to skip them.
+`--cache-group-names` does not filter data structures. `--no-cache-create` prevents creation of their backing caches.
+
+Existing structures cause migration to fail unless `--overwrite-data-structures` is set. Overwriting clears existing
+sets and queues before loading them. With DataStreamer, overwriting also requires `--allow-overwrite` or a suitable receiver.
+Data structures receive destination-side versions.
+
+== Limitations
+
+* Stop concurrent writes and data-structure operations when consistent data is required.
+* Migration is not atomic and does not preserve transaction boundaries. On failure, already transferred data remains.
+* Thin connections have <<thin-client-limitations,additional limitations>>.

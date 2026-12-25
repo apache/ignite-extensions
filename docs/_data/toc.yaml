@@ -42,6 +42,8 @@
   url: storm/storm-streamer
 - title: Change Data Capture Extension
   url: cdc/change-data-capture-extensions
+- title: Data and Configurations Migration Utility
+  url: migration/migration-utility
 - title: JMS Streamer
   url: jms/jms-streamer
 - title: MQTT Streamer
