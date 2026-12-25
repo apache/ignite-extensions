@@ -72,6 +72,12 @@ public interface PersonRepository extends IgniteRepository<Person, Integer> {
     public List<PersonProjection> queryByFirstNameWithProjectionNamedParameterWithSpELExtension(@Param("firstname") String val);
 
     /** */
+    @Query("firstName = ?#{sampleExtension.transformParam(#firstname)} and secondName = ?2 " +
+        "and '?#{ignored}' = '?#{ignored}'")
+    public List<Person> queryWithExpressionAndQuotedLiteral(@Param("firstname") String firstName,
+        @Param("secondname") String secondName);
+
+    /** */
     public List<Person> findByFirstNameContaining(String val);
 
     /** */

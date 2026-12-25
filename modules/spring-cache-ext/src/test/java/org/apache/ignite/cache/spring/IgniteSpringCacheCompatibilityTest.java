@@ -44,6 +44,7 @@ import org.springframework.cache.interceptor.KeyGenerator;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.SpringVersion;
 
 import static org.apache.ignite.compatibility.IgniteReleasedVersion.VER_2_11_0;
 import static org.apache.ignite.compatibility.IgniteReleasedVersion.since;
@@ -72,7 +73,13 @@ public class IgniteSpringCacheCompatibilityTest extends IgniteCompatibilityAbstr
     /** */
     @Parameterized.Parameters(name = "Ignite Version {0}, Spring Version {1}")
     public static Iterable<Object[]> versions() {
-        return cartesianProduct(F.concat(true, VER_STR, since(VER_2_11_0)), TEST_SPRING_VERSIONS);
+        Collection<Object[]> versions = new ArrayList<>(
+            cartesianProduct(F.concat(true, VER_STR, since(VER_2_11_0)), TEST_SPRING_VERSIONS));
+
+        // Validate the current framework with the current Ignite build, not every historical release.
+        versions.add(new Object[] {VER_STR, SpringVersion.getVersion()});
+
+        return versions;
     }
 
     /** */

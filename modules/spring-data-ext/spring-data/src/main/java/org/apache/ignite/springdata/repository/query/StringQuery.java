@@ -31,8 +31,10 @@ import org.apache.ignite.internal.util.typedef.T2;
 import org.jetbrains.annotations.Nullable;
 import org.springframework.data.domain.Range;
 import org.springframework.data.domain.Range.Bound;
-import org.springframework.data.repository.query.SpelQueryContext;
-import org.springframework.data.repository.query.SpelQueryContext.SpelExtractor;
+import org.springframework.data.expression.ValueExpression;
+import org.springframework.data.expression.ValueExpressionParser;
+import org.springframework.data.repository.query.ValueExpressionQueryRewriter;
+import org.springframework.data.repository.query.ValueExpressionQueryRewriter.ParsedQuery;
 import org.springframework.data.repository.query.parser.Part.Type;
 import org.springframework.util.Assert;
 import org.springframework.util.ObjectUtils;
@@ -248,10 +250,10 @@ class StringQuery implements DeclaredQuery {
                 greatestParamIdx = 0;
             }
 
-            SpelExtractor spelExtractor = createSpelExtractor(query, parametersShouldBeAccessedByIdx,
+            ParsedQuery parsedQry = createParsedQuery(query, parametersShouldBeAccessedByIdx,
                 greatestParamIdx);
 
-            String resultingQry = spelExtractor.getQueryString();
+            String resultingQry = parsedQry.getQueryString();
             Matcher matcher = PARAMETER_BINDING_PATTERN.matcher(resultingQry);
             QuotationMap quotedAreas = new QuotationMap(resultingQry);
 
@@ -268,8 +270,7 @@ class StringQuery implements DeclaredQuery {
                 Integer paramIdx = getParameterIndex(paramIdxStr);
 
                 String typeSrc = matcher.group(COMPARISION_TYPE_GROUP);
-                String expression = spelExtractor
-                    .getParameter(paramName == null ? paramIdxStr : paramName);
+                ValueExpression expression = parsedQry.getParameter(paramName == null ? paramIdxStr : paramName);
                 String replacement = null;
 
                 Assert.isTrue(paramIdxStr != null || paramName != null,
@@ -283,7 +284,7 @@ class StringQuery implements DeclaredQuery {
                 else
                     usesJpaStyleParameters = true;
 
-                // named parameters (:param) will be untouched by spelExtractor, so replace them by ? as we don't
+                // named parameters (:param) will be untouched by parsedQry, so replace them by ? as we don't
                 // know position. We also replace the indexed parameters because query arguments will be rearranged to
                 // suite the proper order considering parameter indexes.
                 if (paramName != null || paramIdx != null)
@@ -386,7 +387,7 @@ class StringQuery implements DeclaredQuery {
         }
 
         /** */
-        private static SpelExtractor createSpelExtractor(String queryWithSpel,
+        private static ParsedQuery createParsedQuery(String queryWithSpel,
             boolean parametersShouldBeAccessedByIndex,
             int greatestParameterIndex) {
 
@@ -408,7 +409,8 @@ class StringQuery implements DeclaredQuery {
 
             BiFunction<String, String, String> paramNameToReplacement = (prefix, name) -> fixedPrefix + name;
 
-            return SpelQueryContext.of(idxToParamName, paramNameToReplacement).parse(queryWithSpel);
+            return ValueExpressionQueryRewriter.of(ValueExpressionParser.create(), idxToParamName, paramNameToReplacement)
+                .parse(queryWithSpel);
         }
 
         /** */
@@ -523,7 +525,7 @@ class StringQuery implements DeclaredQuery {
 
         /** */
         @Nullable
-        private final String expression;
+        private final ValueExpression expression;
 
         /** */
         @Nullable
@@ -546,7 +548,7 @@ class StringQuery implements DeclaredQuery {
          * @param position   of the parameter may be {@literal null}.
          * @param expression the expression to apply to any value for this parameter.
          */
-        ParameterBinding(@Nullable String name, @Nullable Integer position, @Nullable String expression) {
+        ParameterBinding(@Nullable String name, @Nullable Integer position, @Nullable ValueExpression expression) {
 
             if (name == null)
                 Assert.notNull(position, "Position must not be null!");
@@ -633,7 +635,7 @@ class StringQuery implements DeclaredQuery {
 
             result += nullSafeHashCode(name);
             result += nullSafeHashCode(position);
-            result += nullSafeHashCode(expression);
+            result += nullSafeHashCode(expression == null ? null : expression.getExpressionString());
 
             return result;
         }
@@ -647,7 +649,8 @@ class StringQuery implements DeclaredQuery {
             ParameterBinding that = (ParameterBinding)obj;
 
             return nullSafeEquals(name, that.name) && nullSafeEquals(position, that.position)
-                && nullSafeEquals(expression, that.expression);
+                && nullSafeEquals(expression == null ? null : expression.getExpressionString(),
+                    that.expression == null ? null : that.expression.getExpressionString());
         }
 
         /** */
@@ -666,7 +669,7 @@ class StringQuery implements DeclaredQuery {
 
         /** */
         @Nullable
-        public String getExpression() {
+        public ValueExpression getExpression() {
             return expression;
         }
     }
@@ -681,14 +684,14 @@ class StringQuery implements DeclaredQuery {
         /**
          * Creates a new {@link InParameterBinding} for the parameter with the given name.
          */
-        InParameterBinding(String name, @Nullable String expression) {
+        InParameterBinding(String name, @Nullable ValueExpression expression) {
             super(name, null, expression);
         }
 
         /**
          * Creates a new {@link InParameterBinding} for the parameter with the given position.
          */
-        InParameterBinding(int position, @Nullable String expression) {
+        InParameterBinding(int position, @Nullable ValueExpression expression) {
             super(null, position, expression);
         }
 
@@ -744,7 +747,7 @@ class StringQuery implements DeclaredQuery {
          * @param type       must not be {@literal null}.
          * @param expression may be {@literal null}.
          */
-        LikeParameterBinding(String name, Type type, @Nullable String expression) {
+        LikeParameterBinding(String name, Type type, @Nullable ValueExpression expression) {
 
             super(name, null, expression);
 
@@ -774,7 +777,7 @@ class StringQuery implements DeclaredQuery {
          * @param type       must not be {@literal null}.
          * @param expression may be {@literal null}.
          */
-        LikeParameterBinding(int position, Type type, @Nullable String expression) {
+        LikeParameterBinding(int position, Type type, @Nullable ValueExpression expression) {
 
             super(null, position, expression);
 

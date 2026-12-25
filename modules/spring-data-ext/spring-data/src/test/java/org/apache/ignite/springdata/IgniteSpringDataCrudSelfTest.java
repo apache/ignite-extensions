@@ -415,6 +415,16 @@ public class IgniteSpringDataCrudSelfTest extends GridCommonAbstractTest {
         assertEquals(person.get(0).getFullName(), "uniquePerson updatedUniqueSecondName5");
     }
 
+    /** Tests expression bindings alongside indexed parameters and quoted expression-like literals. */
+    @Test
+    public void testExpressionWithIndexedParameterAndQuotedLiteral() {
+        List<Person> persons = repo.queryWithExpressionAndQuotedLiteral("uniquePerson", "uniqueLastName");
+
+        assertEquals(1, persons.size());
+        assertEquals("uniquePerson", persons.get(0).getFirstName());
+        assertTrue(repo.queryWithExpressionAndQuotedLiteral("uniquePerson", "otherLastName").isEmpty());
+    }
+
     /** */
     @Test
     public void testUpdateQueryMixedCaseProjectionNamedParameterWithSpELExtension() {
